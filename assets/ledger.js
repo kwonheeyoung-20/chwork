@@ -74,11 +74,13 @@
       <div class="ld-tabs">
         <button class="ld-tab active" data-pane="fund">오늘의 자금</button>
         <button class="ld-tab" data-pane="daily">자금일보</button>
+        <button class="ld-tab" data-pane="pl">손익 자료</button>
         <button class="ld-tab" data-pane="verify">더존 대조</button>
         <button class="ld-tab" data-pane="data">데이터 관리</button>
       </div>
       <div class="ld-pane active" id="ldPane-fund"></div>
       <div class="ld-pane" id="ldPane-daily"></div>
+      <div class="ld-pane" id="ldPane-pl"></div>
       <div class="ld-pane" id="ldPane-verify"></div>
       <div class="ld-pane" id="ldPane-data"></div>
     </div>
@@ -105,6 +107,7 @@
     if (!s.voucher_last) return '<p class="ld-warn">전표 데이터가 아직 없습니다. “데이터 관리” 탭에서 기초잔액과 전표를 먼저 올려 주세요.</p>';
     if (!s.cash_account_count) return '<p class="ld-warn">현금성 계정이 지정되지 않았습니다. “데이터 관리” 탭의 계정 분류에서 현금·예금 계정에 체크해 주세요.</p>';
     if (!s.opening_as_of) return '<p class="ld-warn">기초잔액이 없어 잔액이 전표 누계만으로 계산됩니다. “데이터 관리” 탭에서 2025년 말 기초잔액을 올려 주세요.</p>';
+    if (!s.partner_opening_as_of) return '<p class="ld-warn">거래처별 기초잔액이 없어 은행 계좌별 잔액이 “(거래처 미지정)”에 합쳐져 보일 수 있습니다. “데이터 관리” 탭에서 거래처원장(잔액)을 올려 주세요.</p>';
     return '';
   }
 
@@ -136,8 +139,8 @@
         <div class="panel">
           <div class="panel-header"><h2 style="font-size:15px">계좌별 잔액</h2></div>
           <div class="table-wrap"><table class="table">
-            <thead><tr><th>계정</th><th class="num">전일 잔액</th><th class="num">입금</th><th class="num">출금</th><th class="num">잔액</th></tr></thead>
-            <tbody>${d.accounts.map(a => `<tr><td>${esc(a.name)} <span class="ld-note">${esc(a.code)}</span></td><td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="ld-note">현금성 계정이 없습니다.</td></tr>'}
+            <thead><tr><th>계좌(거래처)</th><th class="num">전일 잔액</th><th class="num">입금</th><th class="num">출금</th><th class="num">잔액</th></tr></thead>
+            <tbody>${d.accounts.map(a => `<tr><td>${esc(a.name)} <span class="ld-note">${esc(a.account || '')}</span></td><td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="ld-note">현금성 계정이 없습니다.</td></tr>'}
             <tr><td><b>합계</b></td><td class="num"><b>${fmt(t.prev_balance)}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.in, 0))}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.out, 0))}</b></td><td class="num"><b>${fmt(t.balance)}</b></td></tr>
             </tbody></table></div>
           <p class="ld-note" style="margin-top:8px">계좌별 입금·출금에는 계좌 간 이체가 포함됩니다. 위 요약 숫자에서는 이체를 뺀 실제 입출금만 보여 줍니다.</p>
@@ -349,7 +352,7 @@
     try {
       const duzon = C.buildBalances(V.up.rows, V.up.headerRow, V.up.mapping);
       const tb = (await apiGet({ action: 'tb', to: date })).rows;
-      const useCode = V.up.mapping.account_code >= 0;
+      const useCode = duzon.rows.some(x => x.account_code);
       const ours = new Map();
       tb.forEach(r => ours.set(useCode ? r.account_code : normName(r.account_name), r));
       const typeOf = r => r ? r.acct_type : null;
@@ -394,7 +397,31 @@
     pane.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h2 style="font-size:15px">현재 데이터</h2></div>
-        <p class="ld-note">기초잔액 기준일: <b>${esc(s.opening_as_of || '없음')}</b> · 전표 범위: <b>${esc(s.voucher_first || '-')} ~ ${esc(s.voucher_last || '-')}</b> · 계정 ${s.account_count}개 (현금성 ${s.cash_account_count}개)</p>
+        <p class="ld-note">기초잔액 기준일: <b>${esc(s.opening_as_of || '없음')}</b> · 전표 범위: <b>${esc(s.voucher_first || '-')} ~ ${esc(s.voucher_last || '-')}</b> · 계정 ${s.account_count}개 (현금성 ${s.cash_account_count}개) · 거래처별 기초 기준일: <b>${esc(s.partner_opening_as_of || '없음')}</b></p>
+        <p class="ld-note" style="margin-top:6px">손익 자료: ${(s.pl_reports || []).map(r => `${r.year}년 ${r.kind === 'monthly' ? '월별' : '연간'}`).join(', ') || '<span class="ld-warn">없음</span>'}</p>
+        <p class="ld-note" style="margin-top:6px">전표 반영 현황(월별): ${coverageHtml(s)}</p>
+      </div>
+
+      <div class="panel" id="ldPlPanel">
+        <div class="panel-header"><h2 style="font-size:15px">①-3 손익계산서 올리기 (기간별 손익계산서 · 손익계산서)</h2></div>
+        <p class="ld-note">더존의 <b>기간별 손익계산서(월별)</b>와 <b>손익계산서(당기·전기 비교)</b> 엑셀을 각각 올립니다. 종류는 자동으로 인식합니다. 같은 연도를 다시 올리면 교체됩니다. 연도는 <b>당기에 해당하는 회계연도</b>입니다(제34기 = 2025년이면 2025).</p>
+        <div class="ld-row" style="margin-top:8px">
+          <label>회계연도(당기) <input type="number" id="ldPlYear" style="width:90px" value="2025"></label>
+          <label class="upload-card" for="ldPlFile" style="min-width:240px"><strong>손익계산서 엑셀</strong><span class="file-name" id="ldPlName">파일 선택</span><input type="file" id="ldPlFile" accept=".xlsx,.xls"></label>
+        </div>
+        <div id="ldPlPrev" style="margin:8px 0 12px"></div>
+        <div class="ld-row"><button class="primary" id="ldPlGo" disabled>손익 자료 저장</button><span id="ldPlMsg" class="ld-note"></span></div>
+      </div>
+
+      <div class="panel" id="ldPartnerPanel">
+        <div class="panel-header"><h2 style="font-size:15px">①-2 거래처별 기초잔액 올리기 (거래처원장 잔액, 2025년 말)</h2></div>
+        <p class="ld-note">더존 <b>거래처원장(잔액)</b> 엑셀(.xls 그대로 가능)입니다. 은행 계좌처럼 보통예금 아래 거래처로 구분된 항목의 계좌별 기초잔액과, 이후 미수·미지급 현황의 기초가 됩니다. 같은 기준일을 다시 올리면 교체됩니다. 손익 계정은 기초가 필요 없어 저장하지 않습니다.</p>
+        <div class="ld-row" style="margin-top:8px">
+          <label>기준일 <input type="date" id="ldPoDate" value="2025-12-31"></label>
+          <label class="upload-card" for="ldPoFile" style="min-width:240px"><strong>거래처원장(잔액) 엑셀</strong><span class="file-name" id="ldPoName">파일 선택</span><input type="file" id="ldPoFile" accept=".xlsx,.xls"></label>
+        </div>
+        <div id="ldPoPrev" style="margin:8px 0 12px"></div>
+        <div class="ld-row"><button class="primary" id="ldPoGo" disabled>거래처별 기초잔액 저장</button><span id="ldPoMsg" class="ld-note"></span></div>
       </div>
 
       <div class="panel" id="ldOpenPanel">
@@ -410,7 +437,8 @@
 
       <div class="panel" id="ldVoucherPanel">
         <div class="panel-header"><h2 style="font-size:15px">② 전표 올리기 (더존 전표 엑셀)</h2></div>
-        <p class="ld-note">매일 이번 달 1일부터 오늘까지의 전표를 한 번에 뽑아 올리면 됩니다. 파일에 들어 있는 <b>날짜 범위의 기존 전표는 새 파일로 통째로 교체</b>되므로, 더존에서 수정·삭제한 전표도 그대로 반영됩니다. 일부 계정만 뽑은 파일은 올리지 마세요.</p>
+        <p class="ld-note">매일 이번 달 1일부터 오늘까지의 전표를 한 번에 뽑아 올리면 됩니다. 파일에 들어 있는 <b>날짜 범위의 기존 전표는 새 파일로 통째로 교체</b>되므로, 더존에서 수정·삭제한 전표도 그대로 반영됩니다. 일부 계정만 뽑은 파일은 올리지 마세요.<br>
+        <b>파일이 크면 상반기·하반기, 분기별, 월별로 나눠서 올려도 됩니다.</b> 서로 다른 기간의 파일은 각자 자기 기간만 교체하므로 순서에 상관없이 하나씩 올리면 됩니다. 기간이 겹치면 나중에 올린 파일이 그 겹친 날짜를 교체합니다. 위 “전표 반영 현황”에서 빠진 달을 확인하세요.</p>
         <div class="ld-row" style="margin-top:8px">
           <label>일자에 연도가 없을 때 연도 <input type="number" id="ldVYear" style="width:90px" value="${new Date().getFullYear()}"></label>
           <label class="upload-card" for="ldVcFile" style="min-width:240px"><strong>전표 엑셀</strong><span class="file-name" id="ldVcName">파일 선택</span><input type="file" id="ldVcFile" accept=".xlsx,.xls"></label>
@@ -464,6 +492,12 @@
       } catch (e) { q('#ldVcPrev').innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
     };
     q('#ldApiGo').onclick = importFromApi;
+    q('#ldPlFile').onchange = onPlFile;
+    q('#ldPlGo').onclick = savePl;
+    q('#ldPlYear').onchange = () => { if (PL.parsed) previewPl(); };
+    q('#ldPoFile').onchange = onPartnerFile;
+    q('#ldPoDate').onchange = () => { if (P.parsed) previewPartner(); };
+    q('#ldPoGo').onclick = savePartner;
     q('#ldVYear').onchange = () => { if (D.voucher) previewVouchers(); };
     q('#ldVcGo').onclick = uploadVouchers;
     loadAccounts();
@@ -474,12 +508,13 @@
     const host = q('#ldOpPrev'), go = q('#ldOpGo');
     go.disabled = true;
     const up = D.opening; if (!up) return;
-    if (up.mapping.account_code < 0) { host.innerHTML = '<p class="ld-warn">계정코드 열이 필요합니다. 코드 열을 지정해 주세요.</p>'; return; }
     const r = C.buildBalances(up.rows, up.headerRow, up.mapping);
     D.openingRows = r.rows;
+    if (!r.rows.length) { host.innerHTML = '<p class="ld-warn">계정을 찾지 못했습니다. 계정코드 열 또는 계정과목 칸의 [코드] 표시와 제목줄 위치를 확인해 주세요.</p>'; return; }
     const bad = r.rows.filter(x => !x.account_code);
     const diff = Math.round(r.stats.debit - r.stats.credit);
-    host.innerHTML = `<p class="ld-note">계정 ${r.stats.count}개 · 차변 잔액 ${fmt(r.stats.debit)} · 대변 잔액 ${fmt(r.stats.credit)} ·
+    const embedded = up.mapping.account_code < 0 ? ' · 계정코드는 계정과목 칸의 [코드]에서 읽었습니다' : '';
+    host.innerHTML = `<p class="ld-note">계정 ${r.stats.count}개${embedded} · 차변 잔액 ${fmt(r.stats.debit)} · 대변 잔액 ${fmt(r.stats.credit)} ·
       ${diff === 0 ? '<span class="ld-ok">차대 일치</span>' : `<span class="ld-warn">차대 차이 ${fmtSigned(diff)} (시산표 전체 합계가 아닌 계정만 올렸다면 정상일 수 있습니다)</span>`}
       ${r.stats.split ? '' : '<br><span class="ld-warn">차변/대변 잔액 열이 아닌 단일 잔액 열은 부호 구분이 불가능합니다. 차변·대변 잔액 열을 지정해 주세요.</span>'}</p>`;
     go.disabled = !(r.rows.length && r.stats.split && !bad.length);
@@ -540,12 +575,185 @@
       const res = (await apiPost({ action: 'upload_commit', upload_id: uploadId })).result;
       prog.innerHTML = `<span class="ld-ok">완료: ${fmt(res.rows)}행 반영 (${esc(res.date_from)} ~ ${esc(res.date_to)}), 교체된 기존 ${fmt(res.replaced_rows)}행</span>`;
       state.loaded = {}; state.status = null;
+      D.voucher = null; D.voucherRows = null;
+      q('#ldVcFile').value = ''; q('#ldVcName').textContent = '다음 파일 선택';
+      q('#ldVcMap').innerHTML = ''; q('#ldVcPrev').innerHTML = '';
       loadStatus().then(() => { state.loaded.data = true; }).catch(() => {});
     } catch (e) {
       prog.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`;
       if (uploadId) { try { await apiPost({ action: 'upload_cancel', upload_id: uploadId }); } catch (e2) { /* 미확정 업로드는 자동 정리됨 */ } }
       go.disabled = false;
     }
+  }
+
+  /* 전표 반영 현황(월별): 확정된 전표 업로드의 기간과 겹치는 달을 표시 */
+  function coverageHtml(s) {
+    const ups = (s.uploads || []).filter(u => u.kind === 'voucher' && u.status === 'committed' && u.date_from && u.date_to);
+    if (!ups.length) return '<span class="ld-warn">아직 없음</span>';
+    const first = s.voucher_first, last = s.voucher_last;
+    const startYM = '2026-01';
+    const endYM = (last && last.slice(0, 7) > todayISO().slice(0, 7)) ? last.slice(0, 7) : todayISO().slice(0, 7);
+    const cells = [];
+    for (let ym = startYM; ym <= endYM; ym = nextYM(ym)) {
+      const ms = ym + '-01', me = ym + '-31';
+      const hit = ups.some(u => u.date_from <= me && u.date_to >= ms);
+      cells.push(`<span style="display:inline-block;margin:1px 3px 1px 0;padding:1px 7px;border-radius:6px;border:1px solid var(--border);${hit ? 'color:var(--green)' : 'color:var(--red)'}">${+ym.slice(5)}월 ${hit ? '✓' : '없음'}</span>`);
+    }
+    return cells.join('') + (first ? ` <span class="ld-note">(${esc(first)} ~ ${esc(last)})</span>` : '');
+  }
+  function nextYM(ym) { let y = +ym.slice(0, 4), m = +ym.slice(5) + 1; if (m > 12) { y++; m = 1; } return `${y}-${String(m).padStart(2, '0')}`; }
+
+  /* 손익계산서 올리기 */
+  const PL = { parsed: null, file: null };
+  async function onPlFile(ev) {
+    const f = ev.target.files[0]; if (!f) return;
+    q('#ldPlName').textContent = f.name;
+    const host = q('#ldPlPrev'); q('#ldPlGo').disabled = true; PL.parsed = null;
+    host.innerHTML = '<p class="ld-note">파일을 읽는 중…</p>';
+    try {
+      const wb = await readWorkbook(f);
+      const parsed = C.parsePl(sheetRows(wb, wb.SheetNames[0]));
+      if (!parsed || !parsed.rows.length) throw new Error('손익계산서 형식으로 인식하지 못했습니다. 더존의 “기간별 손익계산서” 또는 “손익계산서” 엑셀인지 확인해 주세요.');
+      PL.parsed = parsed; PL.file = f;
+      previewPl();
+    } catch (e) { host.innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
+  }
+  function previewPl() {
+    const host = q('#ldPlPrev'), P0 = PL.parsed, y = parseInt(q('#ldPlYear').value, 10);
+    const find = re => P0.rows.find(r => r.indent === 0 && re.test(r.label));
+    let info = '';
+    if (P0.kind === 'monthly') {
+      const bad = P0.rows.filter(r => r.indent === 0 && /매출액|당기순이익|영업이익/.test(r.label)).filter(r => { let t = 0; for (let m = 1; m <= 12; m++) t += r.amounts[m] || 0; return Math.abs(t - r.amounts[0]) >= 1; });
+      const sales = find(/매출액/), ni = find(/당기순이익/);
+      info = `<b>기간별 손익계산서(월별)</b> · ${P0.rows.length}개 과목 × ${P0.months}개월 · ${y}년으로 저장 ·
+        매출액 ${sales ? fmt(sales.amounts[0]) : '-'} · 당기순이익 ${ni ? fmt(ni.amounts[0]) : '-'}
+        ${bad.length ? `<br><span class="ld-warn">월 합계와 “계”가 다른 주요 과목: ${esc(bad.map(r => r.label).join(', '))}</span>` : '<br><span class="ld-ok">✔ 주요 과목의 12개월 합계가 “계”와 일치합니다.</span>'}`;
+    } else {
+      const sales = find(/매출액/), ni = find(/당기순이익/);
+      info = `<b>손익계산서(당기·전기)</b> · ${P0.rows.length}개 과목 · 제${P0.terms.cur}기 = ${y}년, 제${P0.terms.prev}기 = ${y - 1}년으로 저장 ·
+        매출액 ${sales ? fmt(sales.amounts.cur) : '-'} (전기 ${sales ? fmt(sales.amounts.prev) : '-'}) · 당기순이익 ${ni ? fmt(ni.amounts.cur) : '-'} (전기 ${ni ? fmt(ni.amounts.prev) : '-'})`;
+    }
+    host.innerHTML = `<p class="ld-note">${info}</p>`;
+    q('#ldPlGo').disabled = !(y >= 2000 && y <= 2100);
+  }
+  async function savePl() {
+    const go = q('#ldPlGo'), msg = q('#ldPlMsg'), y = parseInt(q('#ldPlYear').value, 10), P0 = PL.parsed;
+    const lines = [];
+    if (P0.kind === 'monthly') {
+      P0.rows.forEach(r => Object.keys(r.amounts).forEach(k => lines.push({ fiscal_year: y, period_no: +k, row_no: r.row_no, label: r.label, indent: r.indent, amount: r.amounts[k] })));
+    } else {
+      P0.rows.forEach(r => {
+        lines.push({ fiscal_year: y, period_no: 0, row_no: r.row_no, label: r.label, indent: r.indent, amount: r.amounts.cur });
+        lines.push({ fiscal_year: y - 1, period_no: 0, row_no: r.row_no, label: r.label, indent: r.indent, amount: r.amounts.prev });
+      });
+    }
+    const what = P0.kind === 'monthly' ? `${y}년 월별 손익` : `${y}년(당기)·${y - 1}년(전기) 연간 손익`;
+    if (!confirm(`${what}을 저장합니다.\n같은 연도의 기존 자료는 교체됩니다.`)) return;
+    go.disabled = true; msg.textContent = '저장 중…';
+    try {
+      const res = await apiPost({ action: 'pl_replace', kind: P0.kind, lines });
+      msg.innerHTML = `<span class="ld-ok">저장했습니다: ${fmt(res.lines)}행 (${res.years.join(', ')}년)</span>`;
+      state.loaded = {}; state.status = null; loadStatus().catch(() => {});
+    } catch (e) { msg.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`; go.disabled = false; }
+  }
+
+  /* ═════════ 손익 자료 조회 ═════════ */
+  async function renderPl(yearSel) {
+    const pane = q('#ldPane-pl');
+    pane.innerHTML = '<p class="ld-note">불러오는 중…</p>';
+    try {
+      if (!state.status) await loadStatus();
+      const reps = state.status.pl_reports || [];
+      if (!reps.length) { pane.innerHTML = '<p class="ld-note">손익 자료가 아직 없습니다. “데이터 관리” 탭 ①-3에서 손익계산서를 올려 주세요.</p>'; return; }
+      const years = [...new Set(reps.map(r => r.year))].sort((a, b) => b - a);
+      const year = yearSel || years[0];
+      const has = (k, yr) => reps.some(r => r.kind === k && r.year === yr);
+      const [m, a, pv] = await Promise.all([
+        has('monthly', year) ? apiGet({ action: 'pl', kind: 'monthly', year }) : null,
+        has('annual', year) ? apiGet({ action: 'pl', kind: 'annual', year }) : null,
+        has('annual', year - 1) ? apiGet({ action: 'pl', kind: 'annual', year: year - 1 }) : null,
+      ]);
+      const rowStyle = r => r.indent === 0 ? 'font-weight:700' : `padding-left:${12 + r.indent * 3}px`;
+      let html = `<div class="ld-row"><label>회계연도 <select id="ldPlSel">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></label><span class="ld-note">금액 단위: 원</span></div>`;
+      if (a) {
+        const pmap = {}; if (pv) pv.rows.forEach(r => { pmap[r.label] = r.amounts['0']; });
+        html += `<div class="panel"><div class="panel-header"><h2 style="font-size:15px">${year}년 연간 손익${pv ? ` (전년 ${year - 1}년 비교)` : ''}</h2></div><div class="ld-scroll" style="max-height:560px"><table class="table">
+          <thead><tr><th>과목</th><th class="num">${year}년</th>${pv ? `<th class="num">${year - 1}년</th><th class="num">증감</th><th class="num">증감률</th>` : ''}</tr></thead><tbody>
+          ${a.rows.map(r => { const cur = r.amounts['0'], prev = pmap[r.label]; const d = prev === undefined ? null : cur - prev;
+            return `<tr style="${r.indent === 0 ? 'background:var(--bg)' : ''}"><td style="${rowStyle(r)}">${esc(r.label)}</td><td class="num">${fmt(cur)}</td>${pv ? `<td class="num">${prev === undefined ? '-' : fmt(prev)}</td><td class="num">${d === null ? '-' : fmtSigned(d)}</td><td class="num">${d === null || !prev ? '-' : (d / Math.abs(prev) * 100).toFixed(1) + '%'}</td>` : ''}</tr>`; }).join('')}
+          </tbody></table></div></div>`;
+      }
+      if (m) {
+        html += `<div class="panel"><div class="panel-header"><h2 style="font-size:15px">${year}년 월별 손익</h2></div><div class="ld-scroll" style="max-height:560px"><table class="table">
+          <thead><tr><th>과목</th><th class="num">계</th>${[1,2,3,4,5,6,7,8,9,10,11,12].map(n => `<th class="num">${n}월</th>`).join('')}</tr></thead><tbody>
+          ${m.rows.map(r => `<tr style="${r.indent === 0 ? 'background:var(--bg)' : ''}"><td style="${rowStyle(r)};white-space:nowrap">${esc(r.label)}</td><td class="num"><b>${fmt(r.amounts['0'])}</b></td>${[1,2,3,4,5,6,7,8,9,10,11,12].map(n => `<td class="num">${fmt(r.amounts[String(n)])}</td>`).join('')}</tr>`).join('')}
+          </tbody></table></div></div>`;
+      }
+      if (!a && !m) html += `<p class="ld-note">${year}년 자료가 없습니다.</p>`;
+      pane.innerHTML = html;
+      q('#ldPlSel').onchange = ev => renderPl(parseInt(ev.target.value, 10));
+    } catch (e) { pane.innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
+  }
+
+  /* 거래처별 기초잔액 (거래처원장 잔액) */
+  const P = { parsed: null, file: null, rows: [] };
+  async function onPartnerFile(ev) {
+    const f = ev.target.files[0]; if (!f) return;
+    q('#ldPoName').textContent = f.name;
+    const host = q('#ldPoPrev'); q('#ldPoGo').disabled = true; P.parsed = null;
+    host.innerHTML = '<p class="ld-note">파일을 읽는 중…</p>';
+    try {
+      const wb = await readWorkbook(f);
+      const parsed = C.parsePartnerLedger(sheetRows(wb, wb.SheetNames[0]));
+      if (!parsed.entries.length) throw new Error('거래처원장(잔액) 형식으로 인식하지 못했습니다. 더존의 “거래처원장(잔액)” 엑셀인지 확인해 주세요.');
+      P.parsed = parsed; P.file = f;
+      if (parsed.asOf) q('#ldPoDate').value = parsed.asOf;
+      await previewPartner();
+    } catch (e) { host.innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
+  }
+  async function previewPartner() {
+    const host = q('#ldPoPrev'), go = q('#ldPoGo');
+    go.disabled = true;
+    const date = q('#ldPoDate').value;
+    let types = {};
+    try { (await apiGet({ action: 'accounts' })).accounts.forEach(a => { types[a.account_code] = a.acct_type; }); } catch (e) { /* 추정 규칙 사용 */ }
+    const rows = [], sums = {}, names = {};
+    let skippedPL = 0;
+    P.parsed.entries.forEach(e => {
+      const t = types[e.account_code] || C.guessType(e.account_code, e.account_name);
+      if (t === 'revenue' || t === 'expense') { skippedPL++; return; }
+      const signed = t === 'asset' ? e.closing : -e.closing;   // 부채·자본은 대변 잔액이므로 부호 반대로 저장
+      rows.push({ account_code: e.account_code, account_name: e.account_name, partner_code: e.partner_code, partner_name: e.partner_name, balance: signed });
+      sums[e.account_code] = (sums[e.account_code] || 0) + signed; names[e.account_code] = e.account_name;
+    });
+    P.rows = rows;
+    let cmpHtml = '';
+    try {
+      const op = (await apiGet({ action: 'opening', as_of: date })).rows;
+      if (!op.length) cmpHtml = '<p class="ld-note">같은 기준일의 계정별 기초잔액이 아직 없어 합계 대조는 생략했습니다. (②를 먼저 올리면 대조됩니다)</p>';
+      else {
+        const opMap = {}; op.forEach(o => { opMap[o.account_code] = Number(o.balance); });
+        const diffs = Object.keys(sums).filter(c => opMap[c] !== undefined && Math.abs(sums[c] - opMap[c]) >= 1)
+          .map(c => ({ c, name: names[c], mine: sums[c], op: opMap[c] }));
+        const cmp = Object.keys(sums).filter(c => opMap[c] !== undefined).length;
+        cmpHtml = diffs.length
+          ? `<p class="ld-warn">시산표 기초잔액과 합계가 다른 계정 ${diffs.length}개 (비교한 ${cmp}개 중)</p><div class="ld-scroll" style="max-height:200px"><table class="table"><thead><tr><th>계정</th><th class="num">거래처 합계</th><th class="num">시산표 기초</th><th class="num">차이</th></tr></thead><tbody>${diffs.slice(0, 30).map(x => `<tr><td>${esc(x.name)} <span class="ld-note">${esc(x.c)}</span></td><td class="num">${fmt(x.mine)}</td><td class="num">${fmt(x.op)}</td><td class="num neg">${fmtSigned(x.mine - x.op)}</td></tr>`).join('')}</tbody></table></div>`
+          : `<p class="ld-ok">✔ 시산표 기초잔액과 ${cmp}개 계정의 합계가 모두 일치합니다.</p>`;
+      }
+    } catch (e) { cmpHtml = `<p class="ld-note">시산표 기초 대조는 건너뛰었습니다(${esc(e.message)})</p>`; }
+    const banks = rows.filter(r => /(10300|10400|10600)/.test(r.account_code)).length;
+    host.innerHTML = `<p class="ld-note">기간: ${esc(P.parsed.periodText || '-')} · 저장할 계정 ${Object.keys(sums).length}개 / 거래처 행 ${fmt(rows.length)} · 손익 계정 ${fmt(skippedPL)}행은 제외 · 예금류(10300·10400·10600) ${banks}행</p>${cmpHtml}`;
+    go.disabled = !rows.length || !date;
+  }
+  async function savePartner() {
+    const go = q('#ldPoGo'), msg = q('#ldPoMsg'), date = q('#ldPoDate').value;
+    if (!confirm(`${date} 기준 거래처별 기초잔액 ${fmt(P.rows.length)}행을 저장합니다.\n같은 기준일의 기존 거래처별 기초잔액은 교체됩니다.`)) return;
+    go.disabled = true; msg.textContent = '저장 중…';
+    try {
+      const res = await apiPost({ action: 'partner_opening_replace', as_of_date: date, file_name: P.file.name, rows: P.rows });
+      msg.innerHTML = `<span class="ld-ok">저장했습니다: ${fmt(res.rows)}행 (${esc(res.as_of_date)})</span>`;
+      state.loaded = {}; state.status = null; loadStatus().catch(() => {});
+    } catch (e) { msg.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`; go.disabled = false; }
   }
 
   /* 더존 API 가져오기 (미확정으로 받아 미리보기 후 확정) */
@@ -621,7 +829,7 @@
   }
 
   /* ── 진입 ── */
-  const panes = { fund: () => renderFund(), daily: () => renderDaily(), verify: renderVerify, data: renderData };
+  const panes = { fund: () => renderFund(), daily: () => renderDaily(), pl: () => renderPl(), verify: renderVerify, data: renderData };
   window.initLedger = function () {
     if (!hrPassword()) { q('#ldGate').style.display = ''; q('#ldMain').style.display = 'none'; return; }
     q('#ldGate').style.display = 'none'; q('#ldMain').style.display = '';

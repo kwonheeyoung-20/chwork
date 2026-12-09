@@ -88,6 +88,10 @@
       const score = hit + req * 2;
       if (score > bestScore) { bestScore = score; bestRow = h; }
     }
+    // 머리글이 두 줄(예: 위 "차변/대변", 아래 "잔액/합계")이면 아래 줄을 제목줄로 쓴다.
+    const nextRow = rows[bestRow + 1] || [];
+    const nextCells = nextRow.map(v => norm(v)).filter(Boolean);
+    if (nextCells.length >= 2 && nextCells.filter(v => GENERIC.has(v)).length >= 2) bestRow += 1;
     const labels = buildLabels(rows, bestRow);
     return { headerRow: bestRow, labels, mapping: autoMap(labels, fields) };
   }
@@ -222,8 +226,14 @@
     for (let r = headerRow + 1; r < rows.length; r++) {
       const row = rows[r] || [];
       if (row.every(c => c === '' || c == null)) { skipped++; continue; }
-      const code = cellStr(get(row, 'account_code'));
-      const name = cellStr(get(row, 'account_name'));
+      let code = cellStr(get(row, 'account_code'));
+      let name = cellStr(get(row, 'account_name'));
+      if (mapping.account_code < 0) {
+        // 계정과목 칸이 "[10300]보통예금" 형태면 코드와 이름을 나눈다. 코드 없는 줄(소계·분류 제목)은 제외.
+        const m = name.match(/^\[\s*([0-9A-Za-z]{3,})\s*\]\s*(.*)$/);
+        if (m) { code = m[1]; name = m[2].replace(/\s+/g, ''); }
+        else { skipped++; continue; }
+      }
       if (mapping.account_code >= 0 && !code) { skipped++; continue; }  // 소계/합계 줄
       if (!code && !name) { skipped++; continue; }
       if (!code && SUBTOTAL_RE.test(name)) { skipped++; continue; }
@@ -237,9 +247,140 @@
     return { rows: out, errors, skipped, stats: { count: out.length, debit: dr, credit: cr, split } };
   }
 
+  // ── 더존 거래처원장(잔액) 해석 ─────────────────────────────────────
+  // 계정별 블록이 여러 쪽에 걸쳐 이어지고, 쪽마다 제목/기간/회사/계정 머리줄이 반복된다.
+  //   "계정과목 : 10300 - 보통예금" 줄이 나오면 그 아래 거래처 줄이 해당 계정에 속한다.
+  //   열: 코드 | 거래처명 | 전기(월)이월 | 증가 | 감소 | 잔액
+  function monthEnd(y, m) { const d = new Date(Date.UTC(y, m, 0)); return validYMD(y, m, d.getUTCDate()); }
+
+  function parsePartnerLedger(rows) {
+    const out = [], accounts = {};
+    let acct = null, cols = null, asOf = null, periodText = '', skipped = 0;
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r] || [];
+      // 머리줄: 기간, 계정과목
+      for (let c = 0; c < row.length; c++) {
+        const v = row[c];
+        if (typeof v !== 'string') continue;
+        let m = v.match(/계정과목\s*:\s*(\S+)\s*-\s*(.*)$/);
+        if (m) { acct = { code: m[1].trim(), name: m[2].trim() }; accounts[acct.code] = acct.name; }
+        m = v.match(/기\s*간\s*:\s*(\d{4})년\s*(\d{1,2})월(?:\s*(\d{1,2})일)?(?:\s*~\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일)?/);
+        if (m) {
+          const end = m[4] ? validYMD(+m[4], +m[5], +m[6]) : (m[3] ? validYMD(+m[1], +m[2], +m[3]) : monthEnd(+m[1], +m[2]));
+          if (end && (!asOf || end > asOf)) { asOf = end; periodText = v.replace(/\s+/g, ' ').trim(); }
+        }
+      }
+      const first = norm(row[0]);
+      if (first === '코드') {   // 열 제목줄: 열 위치 기억
+        cols = { code: 0, name: -1, prev: -1, inc: -1, dec: -1, bal: -1 };
+        row.forEach((v, i) => {
+          const n = norm(v);
+          if (n.includes('거래처명') || n === '거래처') cols.name = i;
+          else if (n.includes('이월')) cols.prev = i;
+          else if (n === '증가') cols.inc = i;
+          else if (n === '감소') cols.dec = i;
+          else if (n === '잔액') cols.bal = i;
+        });
+        continue;
+      }
+      if (!acct || !cols || cols.bal < 0) continue;
+      const code = row[0] == null ? '' : String(row[0]).trim();
+      const name = cols.name >= 0 && row[cols.name] != null ? String(row[cols.name]).trim() : '';
+      if (/^(합\s*계|소\s*계|총\s*계)$/.test(code) || /^(합\s*계|소\s*계)$/.test(name)) { skipped++; continue; }
+      if (code.includes(':') || /^(회\s*사|회계단위)/.test(code)) { skipped++; continue; }
+      if (!code && !name) { skipped++; continue; }
+      const hasNum = [cols.prev, cols.inc, cols.dec, cols.bal].some(i => i >= 0 && row[i] !== '' && row[i] != null);
+      if (!hasNum) { skipped++; continue; }
+      out.push({
+        account_code: acct.code, account_name: acct.name,
+        partner_code: code, partner_name: name,
+        prev: cols.prev >= 0 ? toNumber(row[cols.prev]) : 0,
+        inc: cols.inc >= 0 ? toNumber(row[cols.inc]) : 0,
+        dec: cols.dec >= 0 ? toNumber(row[cols.dec]) : 0,
+        closing: toNumber(row[cols.bal]),
+      });
+    }
+    return { entries: out, accountNames: accounts, asOf, periodText, skipped };
+  }
+
+  // 계정 코드/이름으로 분류 추정 (서버의 guess_type과 같은 규칙)
+  // 더존 iCUBE 5자리 코드: 10000~24999 자산, 25000~32999 부채, 33000~39999 자본, 40000~44999 수익, 45000 이상 비용
+  function guessType(code, name) {
+    name = name || '';
+    const digits = String(code || '').replace(/\D/g, '');
+    if (digits.length >= 5) {
+      const n = parseInt(digits.slice(0, 5), 10);
+      if (n < 25000) return 'asset';
+      if (n < 33000) return 'liability';
+      if (n < 40000) return 'equity';
+      if (n < 45000) return 'revenue';
+      if (n >= 90000 && /(수익|이익|차익|환입|수입)$/.test(name) && !name.includes('손실')) return 'revenue';
+      return 'expense';
+    }
+    const f = String(code || '0')[0];
+    let t = { '1': 'asset', '2': 'liability', '3': 'equity', '4': 'revenue' }[f] || 'expense';
+    if (t === 'expense' && /(수익|이익|차익)$/.test(name) && !name.includes('손실')) t = 'revenue';
+    return t;
+  }
+
+  // ── 더존 손익계산서 해석 ───────────────────────────────────────────
+  //  · 기간별 손익계산서(월별): 과목 | 계 | 1월 … 12월
+  //  · 손익계산서(당기·전기):   과목 | 제N(당)기 금액(세부) | 금액(소계) | 제N-1(전)기 금액(세부) | 금액(소계)
+  //  과목 앞의 들여쓰기 칸 수로 단계를 구분한다(큰 제목 0, 세부 계정 6~8).
+  const cleanLabel = v => String(v == null ? '' : v).replace(/\s+/g, '');
+  const leadSpaces = v => { const t = String(v == null ? '' : v); return t.length - t.replace(/^\s+/, '').length; };
+
+  function parsePl(rows) {
+    // 1) 월별 파일: "1월" 제목이 있는 줄
+    for (let h = 0; h < Math.min(rows.length, 8); h++) {
+      const row = rows[h] || [];
+      const monthCols = {};
+      row.forEach((v, i) => {
+        const n = norm(v);
+        const m = n.match(/^(\d{1,2})월$/);
+        if (m && +m[1] >= 1 && +m[1] <= 12) monthCols[+m[1]] = i;
+        else if (n === '계' || n === '합계') monthCols[0] = i;
+      });
+      if (Object.keys(monthCols).filter(k => +k >= 1).length >= 2) {
+        const out = [];
+        for (let r = h + 1; r < rows.length; r++) {
+          const raw = (rows[r] || [])[0];
+          const label = cleanLabel(raw);
+          if (!label || label === '과목') continue;
+          const amounts = {};
+          Object.keys(monthCols).forEach(k => { amounts[k] = toNumber(rows[r][monthCols[k]]); });
+          out.push({ row_no: out.length + 1, label, indent: leadSpaces(raw), amounts });
+        }
+        return { kind: 'monthly', rows: out, months: Object.keys(monthCols).filter(k => +k >= 1).length, hasTotal: monthCols[0] !== undefined };
+      }
+    }
+    // 2) 당기·전기 파일: "제 34 (당)기" 제목이 있는 줄
+    for (let h = 0; h < Math.min(rows.length, 8); h++) {
+      const row = rows[h] || [];
+      const cols = { cur: [], prev: [] }, terms = {};
+      row.forEach((v, i) => {
+        const m = String(v == null ? '' : v).match(/제\s*(\d+)\s*\(\s*(당|전)\s*\)\s*기/);
+        if (m) { const w = m[2] === '당' ? 'cur' : 'prev'; cols[w].push(i); terms[w] = +m[1]; }
+      });
+      if (cols.cur.length && cols.prev.length) {
+        const out = [];
+        for (let r = h + 1; r < rows.length; r++) {
+          const raw = (rows[r] || [])[0];
+          const label = cleanLabel(raw);
+          if (!label || label === '과목') continue;
+          const sum = w => cols[w].reduce((a, i) => a + toNumber(rows[r][i]), 0);   // 세부/소계 열 중 하나만 값이 있다
+          out.push({ row_no: out.length + 1, label, indent: leadSpaces(raw), amounts: { cur: sum('cur'), prev: sum('prev') } });
+        }
+        return { kind: 'annual', rows: out, terms };
+      }
+    }
+    return null;
+  }
+
   const api = {
-    norm, VOUCHER_FIELDS, BALANCE_FIELDS, buildLabels, autoMap, detectHeader,
+    norm, parsePl, cleanLabel, VOUCHER_FIELDS, BALANCE_FIELDS, buildLabels, autoMap, detectHeader,
     toISODate, toNumber, buildVouchers, voucherStats, buildBalances,
+    parsePartnerLedger, guessType,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LedgerCore = api;
