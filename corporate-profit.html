@@ -109,7 +109,10 @@
       <div class="tabs" id="mainSectionTabBar" style="padding:0 28px; margin-top:10px; display:flex; align-items:center; gap:8px;">
         <button class="tab-btn active" data-section="monthly_closing" onclick="switchMainSection('monthly_closing')">월결산서</button>
         <button class="tab-btn" data-section="branch_profit" onclick="switchMainSection('branch_profit')">지사별손익자료</button>
+        <button class="tab-btn" data-section="ledger" onclick="switchMainSection('ledger')">자금현황(전표)</button>
       </div>
+
+      <div id="section-ledger" class="main-section" style="display:none;"></div>
 
       <div id="section-branch_profit" class="main-section" style="display:none;">
       <div class="content">
@@ -398,6 +401,8 @@
       document.querySelectorAll('#mainSectionTabBar .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.section === name));
       document.getElementById('section-branch_profit').style.display = name === 'branch_profit' ? '' : 'none';
       document.getElementById('section-monthly_closing').style.display = name === 'monthly_closing' ? '' : 'none';
+      document.getElementById('section-ledger').style.display = name === 'ledger' ? '' : 'none';
+      if (name === 'ledger' && window.initLedger) window.initLedger();
     }
   </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
@@ -405,5 +410,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
   <script src="assets/theme.js"></script>
   <script src="assets/profit.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="assets/ledger_core.js"></script>
+  <script src="assets/ledger.js"></script>
 </body>
 </html>

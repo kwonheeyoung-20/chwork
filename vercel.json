@@ -62,6 +62,11 @@
       "config": { "maxLambdaSize": "50mb" }
     },
     {
+      "src": "api/ledger.py",
+      "use": "@vercel/python",
+      "config": { "maxLambdaSize": "50mb" }
+    },
+    {
       "src": "**/*.html",
       "use": "@vercel/static"
     },
@@ -108,6 +113,7 @@
     { "src": "/api/personal_stickers", "dest": "api/personal_workspace.py?resource=personal_stickers" },
     { "src": "/api/personal_quotes", "dest": "api/personal_workspace.py?resource=personal_quotes" },
     { "src": "/api/monthly_closing", "dest": "api/monthly_closing.py" },
+    { "src": "/api/ledger", "dest": "api/ledger.py" },
     { "src": "/(.*)", "dest": "/$1" }
   ],
   "crons": [
