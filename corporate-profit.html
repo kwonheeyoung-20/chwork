@@ -137,6 +137,25 @@
               예: 7월 실적 결산서를 9월 5일에 보고한다면 → 기준일자 2026-07-31, 작성일자 2026-09-05
             </p>
 
+            <style>
+              #mcLedgerBox{margin:4px 0 20px;padding:18px 20px;border:2px solid var(--accent,#4f46e5);border-radius:14px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;
+                background:color-mix(in srgb,var(--accent,#4f46e5) 9%,var(--surface,#fff));box-shadow:0 8px 22px -10px var(--accent,#4f46e5)}
+              #mcLedgerBox .mc-lb-title{font-size:16px;font-weight:800;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+              #mcLedgerBox .mc-lb-badge{font-size:11px;font-weight:700;color:#fff;background:var(--accent,#4f46e5);border-radius:999px;padding:3px 10px}
+              #mcLedgerBox .mc-lb-sub{font-size:12.5px;color:var(--text-secondary);margin-top:5px;line-height:1.5}
+              #mcFromLedgerBtn{font-size:15px;font-weight:800;padding:13px 24px;border:none;border-radius:12px;color:#fff;cursor:pointer;white-space:nowrap;
+                background:linear-gradient(180deg,#7a6cf2,var(--accent,#4f46e5));box-shadow:0 6px 14px -4px var(--accent,#4f46e5),inset 0 1px 0 rgba(255,255,255,.35);transition:transform .12s,box-shadow .12s}
+              #mcFromLedgerBtn:hover{transform:translateY(-2px);box-shadow:0 10px 20px -6px var(--accent,#4f46e5),inset 0 1px 0 rgba(255,255,255,.35)}
+              #mcFromLedgerBtn:disabled{opacity:.6;cursor:wait;transform:none}
+            </style>
+            <div id="mcLedgerBox">
+              <div style="flex:1;min-width:260px;">
+                <div class="mc-lb-title">⚡ 자금현황 자료로 한 번에 채우기 <span class="mc-lb-badge">추천</span></div>
+                <div class="mc-lb-sub">기준일자를 고르고 누르면 아래 4개 칸(재무상태표·손익계산서·기간별손익 당해·전년동기)이 자금현황 전표로 자동 채워집니다.<br>엑셀 파일을 따로 올릴 필요가 없고, 직접 올리는 방식도 그대로 쓸 수 있어요.</div>
+              </div>
+              <button id="mcFromLedgerBtn" onclick="mcFillFromLedger()">⚡ 자금현황 자료로 채우기</button>
+            </div>
+
             <div class="upload-grid">
               <label class="upload-card" for="mcBsFile">
                 <strong>재무상태표</strong>
@@ -164,10 +183,6 @@
               </label>
             </div>
 
-            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
-              <button id="mcFromLedgerBtn" onclick="mcFillFromLedger()" title="자금현황에 올라간 전표로 위 4개 칸을 자동으로 채웁니다">⚡ 자금현황 자료로 채우기</button>
-              <span style="font-size:12px; color:var(--text-muted);">기준일자를 고른 뒤 누르면 재무상태표·손익계산서·기간별손익(당해)을 전표로 만들어 채웁니다. 전년동기는 이미 올려 둔 전년도 자료를 씁니다. 직접 파일을 올려도 됩니다.</span>
-            </div>
             <button class="primary" id="mcGenerateBtn" onclick="runMonthlyClosing()">① 미리보기 생성</button>
             <div class="status" id="mcStatus"></div>
           </div>
