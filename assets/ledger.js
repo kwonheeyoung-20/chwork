@@ -7,8 +7,8 @@
 
   /* ── 유틸 ── */
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const fmt = n => (n == null || isNaN(n)) ? '-' : Math.round(n).toLocaleString('ko-KR');
-  const fmtSigned = n => (n == null || isNaN(n)) ? '-' : (n > 0 ? '+' : '') + Math.round(n).toLocaleString('ko-KR');
+  const fmt = n => (n == null || isNaN(n)) ? '-' : (Math.round(n) || 0).toLocaleString('ko-KR');
+  const fmtSigned = n => (n == null || isNaN(n)) ? '-' : (n > 0 ? '+' : '') + (Math.round(n) || 0).toLocaleString('ko-KR');
   const q = (sel, el) => (el || root).querySelector(sel);
   const hrPassword = () => sessionStorage.getItem('chwork_hr_pw') || '';
   const apiBase = () => {
@@ -43,6 +43,8 @@
   <style>
     #section-ledger .ld-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
     #section-ledger .ld-tab{padding:7px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer}
+    #section-ledger .ld-subtab{padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer}
+    #section-ledger .ld-subtab.active{background:var(--accent,#1d4ed8);color:#fff;border-color:var(--accent,#1d4ed8)}
     #section-ledger .ld-tab.active{background:var(--text-primary);color:var(--surface);border-color:var(--text-primary)}
     #section-ledger .ld-pane{display:none;flex-direction:column;gap:16px}
     #section-ledger .ld-pane.active{display:flex}
@@ -74,7 +76,7 @@
       <div class="ld-tabs">
         <button class="ld-tab active" data-pane="fund">오늘의 자금</button>
         <button class="ld-tab" data-pane="daily">자금일보</button>
-        <button class="ld-tab" data-pane="pl">손익 자료</button>
+        <button class="ld-tab" data-pane="pl">재무제표</button>
         <button class="ld-tab" data-pane="verify">더존 대조</button>
         <button class="ld-tab" data-pane="data">데이터 관리</button>
       </div>
@@ -583,13 +585,13 @@
     const ups = (s.uploads || []).filter(u => u.kind === 'voucher' && u.status === 'committed' && u.date_from && u.date_to);
     if (!ups.length) return '<span class="ld-warn">아직 없음</span>';
     const first = s.voucher_first, last = s.voucher_last;
-    const startYM = '2026-01';
+    const startYM = ((first || todayISO()).slice(0, 4)) + '-01';
     const endYM = (last && last.slice(0, 7) > todayISO().slice(0, 7)) ? last.slice(0, 7) : todayISO().slice(0, 7);
-    const cells = [];
+    const cells = [], multiYear = startYM.slice(0, 4) !== endYM.slice(0, 4);
     for (let ym = startYM; ym <= endYM; ym = nextYM(ym)) {
       const ms = ym + '-01', me = ym + '-31';
       const hit = ups.some(u => u.date_from <= me && u.date_to >= ms);
-      cells.push(`<span style="display:inline-block;margin:1px 3px 1px 0;padding:1px 7px;border-radius:6px;border:1px solid var(--border);${hit ? 'color:var(--green)' : 'color:var(--red)'}">${+ym.slice(5)}월 ${hit ? '✓' : '없음'}</span>`);
+      cells.push(`<span style="display:inline-block;margin:1px 3px 1px 0;padding:1px 7px;border-radius:6px;border:1px solid var(--border);${hit ? 'color:var(--green)' : 'color:var(--red)'}">${multiYear ? ym.slice(2, 4) + '.' : ''}${+ym.slice(5)}월 ${hit ? '✓' : '없음'}</span>`);
     }
     return cells.join('') + (first ? ` <span class="ld-note">(${esc(first)} ~ ${esc(last)})</span>` : '');
   }
@@ -649,42 +651,215 @@
     } catch (e) { msg.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`; go.disabled = false; }
   }
 
-  /* ═════════ 손익 자료 조회 ═════════ */
+  /* ═════════ 재무제표 (기간별 손익계산서 · 손익계산서 · 재무상태표) ═════════ */
+  const FS = { sub: 'monthly', year: null, bsDate: null };
+  const FS_SUBS = [['monthly', '기간별 손익계산서'], ['annual', '손익계산서'], ['bs', '재무상태표']];
+  const strip = s => String(s || '').replace(/\s+/g, '');
+  const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const plRowStyle = r => r.indent === 0 ? 'font-weight:700' : `padding-left:${12 + r.indent * 3}px`;
+
+  // 회계연도 목록: 2025년부터 올해까지(해가 바뀌면 자동으로 늘어남) + 자료가 있는 연도
+  function fsYears() {
+    const cur = new Date().getFullYear(), reps = (state.status && state.status.pl_reports) || [];
+    const hi = Math.max(cur, ...reps.map(r => r.year));
+    const lo = Math.min(2025, ...reps.map(r => r.year));
+    const ys = []; for (let y = hi; y >= lo; y--) ys.push(y);
+    return ys;
+  }
+
+  // 전표(계정별 월 합계)로 더존 손익계산서 형식의 행을 만든다
+  function plFromAccounts(list) {
+    const accts = {};
+    list.forEach(r => {
+      const a = accts[r.account_code] || (accts[r.account_code] = { code: r.account_code, name: r.account_name, type: r.acct_type, amt: Array(13).fill(0) });
+      const v = r.acct_type === 'revenue' ? (+r.credit || 0) - (+r.debit || 0) : (+r.debit || 0) - (+r.credit || 0);
+      a.amt[r.m] += v; a.amt[0] += v;
+    });
+    const sec = { sales: [], cogs: [], sga: [], inc: [], exp: [], tax: [] };
+    Object.values(accts).sort((x, y) => x.code.localeCompare(y.code)).forEach(a => {
+      const c = parseInt(a.code, 10);
+      if (a.type === 'revenue') (c < 45000 ? sec.sales : sec.inc).push(a);
+      else if (c >= 90000 && /법인세/.test(a.name)) sec.tax.push(a);
+      else if (c < 80000) sec.cogs.push(a);
+      else if (c < 90000) sec.sga.push(a);
+      else sec.exp.push(a);
+    });
+    const sum = arr => { const t = Array(13).fill(0); arr.forEach(a => a.amt.forEach((v, i) => { t[i] += v; })); return t; };
+    const sub = (x, y) => x.map((v, i) => v - y[i]);
+    const add = (x, y) => x.map((v, i) => v + y[i]);
+    const rows = [];
+    const head = (label, t) => { const am = {}; t.forEach((v, i) => { am[String(i)] = v; }); rows.push({ label, indent: 0, amounts: am }); };
+    const items = arr => arr.forEach(a => { const am = {}; a.amt.forEach((v, i) => { am[String(i)] = v; }); rows.push({ label: strip(a.name), indent: 6, amounts: am }); });
+    const sales = sum(sec.sales), cogs = sum(sec.cogs), sga = sum(sec.sga), inc = sum(sec.inc), exp = sum(sec.exp), tax = sum(sec.tax);
+    const gross = sub(sales, cogs), op = sub(gross, sga), pre = sub(add(op, inc), exp), net = sub(pre, tax);
+    head('Ⅰ.매출액', sales); items(sec.sales);
+    head('Ⅱ.매출원가', cogs); items(sec.cogs);
+    head('Ⅲ.매출총이익', gross);
+    head('Ⅳ.판매관리비', sga); items(sec.sga);
+    head('Ⅴ.영업이익', op);
+    head('Ⅵ.영업외수익', inc); items(sec.inc);
+    head('Ⅶ.영업외비용', exp); items(sec.exp);
+    head('Ⅷ.법인세비용차감전순이익', pre);
+    head('Ⅸ.법인세비용', tax); items(sec.tax);
+    head('Ⅹ.당기순이익', net);
+    return rows;
+  }
+
+  // 월별 자료: 더존 파일을 올렸으면 그것, 없으면 전표 집계
+  async function fsMonthly(year) {
+    const reps = state.status.pl_reports || [];
+    if (reps.some(r => r.kind === 'monthly' && r.year === year)) return { rows: (await apiGet({ action: 'pl', kind: 'monthly', year })).rows, src: '더존 파일' };
+    const d = await apiGet({ action: 'plm', year });
+    if (!d.rows.length) return null;
+    return { rows: plFromAccounts(d.rows), src: '전표 집계' };
+  }
+  // 연간(당기) 자료: 손익계산서 파일 → 월별 파일의 계 → 전표 집계 순
+  async function fsAnnual(year) {
+    const reps = state.status.pl_reports || [];
+    if (reps.some(r => r.kind === 'annual' && r.year === year)) return { rows: (await apiGet({ action: 'pl', kind: 'annual', year })).rows, src: '더존 파일' };
+    const m = await fsMonthly(year);
+    return m;
+  }
+
+  function fsTabsHtml() {
+    return `<div class="ld-row" style="margin-bottom:10px">
+      <label>회계연도 <select id="ldFsYear">${fsYears().map(y => `<option ${y === FS.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      ${FS_SUBS.map(([k, t]) => `<button class="ld-subtab ${FS.sub === k ? 'active' : ''}" data-fssub="${k}">${t}</button>`).join('')}
+      <span class="ld-note">금액 단위: 원</span></div>`;
+  }
+
   async function renderPl(yearSel) {
     const pane = q('#ldPane-pl');
     pane.innerHTML = '<p class="ld-note">불러오는 중…</p>';
     try {
       if (!state.status) await loadStatus();
-      const reps = state.status.pl_reports || [];
-      if (!reps.length) { pane.innerHTML = '<p class="ld-note">손익 자료가 아직 없습니다. “데이터 관리” 탭 맨 아래에서 손익계산서를 올려 주세요.</p>'; return; }
-      const years = [...new Set(reps.map(r => r.year))].sort((a, b) => b - a);
-      const year = yearSel || years[0];
-      const has = (k, yr) => reps.some(r => r.kind === k && r.year === yr);
-      const [m, a, pv] = await Promise.all([
-        has('monthly', year) ? apiGet({ action: 'pl', kind: 'monthly', year }) : null,
-        has('annual', year) ? apiGet({ action: 'pl', kind: 'annual', year }) : null,
-        has('annual', year - 1) ? apiGet({ action: 'pl', kind: 'annual', year: year - 1 }) : null,
-      ]);
-      const rowStyle = r => r.indent === 0 ? 'font-weight:700' : `padding-left:${12 + r.indent * 3}px`;
-      let html = `<div class="ld-row"><label>회계연도 <select id="ldPlSel">${years.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></label><span class="ld-note">금액 단위: 원</span></div>`;
-      if (a) {
-        const pmap = {}; if (pv) pv.rows.forEach(r => { pmap[r.label] = r.amounts['0']; });
-        html += `<div class="panel"><div class="panel-header"><h2 style="font-size:15px">${year}년 연간 손익${pv ? ` (전년 ${year - 1}년 비교)` : ''}</h2></div><div class="ld-scroll" style="max-height:560px"><table class="table">
-          <thead><tr><th>과목</th><th class="num">${year}년</th>${pv ? `<th class="num">${year - 1}년</th><th class="num">증감</th><th class="num">증감률</th>` : ''}</tr></thead><tbody>
-          ${a.rows.map(r => { const cur = r.amounts['0'], prev = pmap[r.label]; const d = prev === undefined ? null : cur - prev;
-            return `<tr style="${r.indent === 0 ? 'background:var(--bg)' : ''}"><td style="${rowStyle(r)}">${esc(r.label)}</td><td class="num">${fmt(cur)}</td>${pv ? `<td class="num">${prev === undefined ? '-' : fmt(prev)}</td><td class="num">${d === null ? '-' : fmtSigned(d)}</td><td class="num">${d === null || !prev ? '-' : (d / Math.abs(prev) * 100).toFixed(1) + '%'}</td>` : ''}</tr>`; }).join('')}
-          </tbody></table></div></div>`;
-      }
-      if (m) {
-        html += `<div class="panel"><div class="panel-header"><h2 style="font-size:15px">${year}년 월별 손익</h2></div><div class="ld-scroll" style="max-height:560px"><table class="table">
-          <thead><tr><th>과목</th><th class="num">계</th>${[1,2,3,4,5,6,7,8,9,10,11,12].map(n => `<th class="num">${n}월</th>`).join('')}</tr></thead><tbody>
-          ${m.rows.map(r => `<tr style="${r.indent === 0 ? 'background:var(--bg)' : ''}"><td style="${rowStyle(r)};white-space:nowrap">${esc(r.label)}</td><td class="num"><b>${fmt(r.amounts['0'])}</b></td>${[1,2,3,4,5,6,7,8,9,10,11,12].map(n => `<td class="num">${fmt(r.amounts[String(n)])}</td>`).join('')}</tr>`).join('')}
-          </tbody></table></div></div>`;
-      }
-      if (!a && !m) html += `<p class="ld-note">${year}년 자료가 없습니다.</p>`;
-      pane.innerHTML = html;
-      q('#ldPlSel').onchange = ev => renderPl(parseInt(ev.target.value, 10));
-    } catch (e) { pane.innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
+      if (yearSel) FS.year = yearSel;
+      if (!FS.year) FS.year = new Date().getFullYear();
+      let body = '';
+      if (FS.sub === 'monthly') body = await fsMonthlyHtml(FS.year);
+      else if (FS.sub === 'annual') body = await fsAnnualHtml(FS.year);
+      else body = await fsBsHtml(FS.year);
+      pane.innerHTML = fsTabsHtml() + body;
+      q('#ldFsYear').onchange = ev => { FS.bsDate = null; renderPl(parseInt(ev.target.value, 10)); };
+      pane.querySelectorAll('[data-fssub]').forEach(b => { b.onclick = () => { FS.sub = b.dataset.fssub; renderPl(); }; });
+      const bd = q('#ldBsDate'); if (bd) bd.onchange = () => { FS.bsDate = bd.value; renderPl(); };
+    } catch (e) { pane.innerHTML = fsTabsHtml() + `<p class="ld-warn">${esc(e.message)}</p>`; }
+  }
+
+  async function fsMonthlyHtml(year) {
+    const m = await fsMonthly(year);
+    if (!m) return `<p class="ld-note">${year}년 자료가 아직 없습니다. 전표를 올리면 전표 집계로 자동 표시되고, 더존의 “기간별 손익계산서”를 “데이터 관리” 맨 아래에서 올리면 그 파일 기준으로 표시됩니다.</p>`;
+    return `<div class="panel"><div class="panel-header"><h2 style="font-size:15px">${year}년 기간별 손익계산서 <span class="ld-note" style="margin-left:8px">(${m.src === '전표 집계' ? '전표 집계 — 더존 파일을 올리면 그 값으로 바뀝니다' : '더존 파일 기준'})</span></h2></div><div class="ld-scroll" style="max-height:600px"><table class="table">
+      <thead><tr><th>과목</th><th class="num">계</th>${MONTHS.map(n => `<th class="num">${n}월</th>`).join('')}</tr></thead><tbody>
+      ${m.rows.map(r => `<tr style="${r.indent === 0 ? 'background:var(--bg)' : ''}"><td style="${plRowStyle(r)};white-space:nowrap">${esc(r.label)}</td><td class="num"><b>${fmt(r.amounts['0'])}</b></td>${MONTHS.map(n => `<td class="num">${fmt(r.amounts[String(n)])}</td>`).join('')}</tr>`).join('')}
+      </tbody></table></div></div>`;
+  }
+
+  async function fsAnnualHtml(year) {
+    const cur = new Date().getFullYear(), st = state.status;
+    const inProg = year === cur;
+    const cut = inProg && st.voucher_last && st.voucher_last.slice(0, 4) === String(year) ? parseInt(st.voucher_last.slice(5, 7), 10) : 12;
+    const a = await fsAnnual(year);
+    if (!a) return `<p class="ld-note">${year}년 자료가 아직 없습니다.</p>`;
+    // 올해는 아직 끝나지 않았으므로 전년도도 같은 기간(1월~N월)으로 맞춰 비교한다
+    let pv = null, pvLabel = `${year - 1}년`;
+    if (inProg) {
+      const pm = await fsMonthly(year - 1);
+      if (pm) { pv = { src: pm.src, rows: pm.rows.map(r => ({ label: r.label, amounts: { '0': MONTHS.filter(n => n <= cut).reduce((t, n) => t + (r.amounts[String(n)] || 0), 0) } })) }; pvLabel = `${year - 1}년 1~${cut}월`; }
+    }
+    if (!pv) pv = await fsAnnual(year - 1);
+    const pmap = {}; if (pv) pv.rows.forEach(r => { pmap[r.label] = r.amounts['0']; });
+    return `<div class="panel"><div class="panel-header"><h2 style="font-size:15px">${year}년 손익계산서${pv ? ` (${pvLabel} 비교)` : ''} <span class="ld-note" style="margin-left:8px">(${a.src}${inProg ? ` · ${year}년 1~${cut}월 누계` : ''}${pv ? ` / 비교: ${pv.src}` : ''})</span></h2></div><div class="ld-scroll" style="max-height:600px"><table class="table">
+      <thead><tr><th>과목</th><th class="num">${year}년${inProg ? ` 1~${cut}월` : ''}</th>${pv ? `<th class="num">${pvLabel}</th><th class="num">증감</th><th class="num">증감률</th>` : ''}</tr></thead><tbody>
+      ${a.rows.map(r => { const c = r.amounts['0'], p = pmap[r.label]; const d = p === undefined ? null : c - p;
+        return `<tr style="${r.indent === 0 ? 'background:var(--bg)' : ''}"><td style="${plRowStyle(r)}">${esc(r.label)}</td><td class="num">${fmt(c)}</td>${pv ? `<td class="num">${p === undefined ? '-' : fmt(p)}</td><td class="num">${d === null ? '-' : fmtSigned(d)}</td><td class="num">${d === null || !p ? '-' : (d / Math.abs(p) * 100).toFixed(1) + '%'}</td>` : ''}</tr>`; }).join('')}
+      </tbody></table></div></div>`;
+  }
+
+  /* 재무상태표: 시산표(기초잔액 + 전표 누계)를 더존 계정 구분으로 묶는다 */
+  function bsGroup(code, type) {
+    const c = parseInt(code, 10);
+    if (type === 'asset') {
+      if (c === 19100) return ['비유동자산', '투자자산'];
+      if (c < 14000) return ['유동자산', '당좌자산'];
+      if (c < 17000) return ['유동자산', '재고자산'];
+      if (c < 18000) return ['비유동자산', '투자자산'];
+      if (c < 20000) return ['비유동자산', '기타비유동자산'];
+      if (c < 24000) return ['비유동자산', '유형자산'];
+      if (c < 25000) return ['비유동자산', '무형자산'];
+      return ['비유동자산', '기타비유동자산'];
+    }
+    if (type === 'liability') return [c < 29000 ? '유동부채' : '비유동부채', c < 29000 ? '유동부채' : '비유동부채'];
+    const h = Math.floor(c / 1000);
+    return ['자본', h === 33 ? '자본금' : h === 34 ? '자본잉여금' : h === 36 ? '자본조정' : h === 38 ? '기타포괄손익누계액' : '이익잉여금'];
+  }
+
+  async function fsBsHtml(year) {
+    const cur = new Date().getFullYear();
+    const st = state.status;
+    let to = FS.bsDate;
+    if (!to) {
+      if (year < cur) to = `${year}-12-31`;
+      else to = (st.voucher_last && st.voucher_last.slice(0, 4) === String(year)) ? st.voucher_last : (year === cur ? todayISO() : `${year}-12-31`);
+    }
+    const prevTo = `${year - 1}-12-31`;
+    const [a, p] = await Promise.all([apiGet({ action: 'tb', to }), apiGet({ action: 'tb', to: prevTo })]);
+    const build = rows => {
+      const m = {}; let pl = 0;
+      rows.forEach(r => {
+        const end = +r.ending || 0;
+        if (r.acct_type === 'revenue' || r.acct_type === 'expense') { pl += end; return; }
+        const g = bsGroup(r.account_code, r.acct_type), sign = r.acct_type === 'asset' ? 1 : -1;
+        const key = g[0] + '|' + g[1];
+        (m[key] || (m[key] = { top: g[0], grp: g[1], items: [] })).items.push({ code: r.account_code, name: strip(r.account_name), v: sign * end });
+      });
+      if (Math.abs(pl) >= 1) { const g = (m['자본|이익잉여금'] || (m['자본|이익잉여금'] = { top: '자본', grp: '이익잉여금', items: [] })); g.items.push({ code: 'NI', name: '당기순이익(전표 집계)', v: -pl }); }
+      return m;
+    };
+    const A = build(a.rows), B = build(p.rows), hasPrev = p.rows.length > 0;
+    const val = (M, key) => (M[key] ? M[key].items.reduce((s, x) => s + x.v, 0) : 0);
+    const sumTop = (M, tops) => Object.keys(M).filter(k => tops.includes(M[k].top)).reduce((s, k) => s + val(M, k), 0);
+    const th = `<th>과목</th><th class="num">${esc(to)}</th>${hasPrev ? `<th class="num">${esc(prevTo)}</th><th class="num">증감</th>` : ''}`;
+    const cell = (x, y) => `<td class="num">${fmt(x)}</td>${hasPrev ? `<td class="num">${fmt(y)}</td><td class="num">${fmtSigned(x - y)}</td>` : ''}`;
+    const rowsHtml = [];
+    const line = (label, x, y, o) => { o = o || {}; rowsHtml.push(`<tr style="${o.bg ? 'background:var(--bg)' : ''}"><td style="${o.bold ? 'font-weight:700;' : ''}padding-left:${12 + (o.indent || 0) * 14}px">${esc(label)}</td>${cell(x, y)}</tr>`); };
+    const emitGroups = (tops, order, nest) => {
+      order.forEach(([top, grp]) => {
+        const key = top + '|' + grp, ga = A[key], gb = B[key];
+        if (!ga && !gb) return;
+        const names = new Map();
+        [ga, gb].forEach(g => g && g.items.forEach(it => names.set(it.code, it.name)));
+        if (grp !== top) line(grp, val(A, key), val(B, key), { bold: true, indent: 1 });
+        [...names.keys()].sort().forEach(code => {
+          const x = ga ? (ga.items.find(i => i.code === code) || { v: 0 }).v : 0;
+          const y = gb ? (gb.items.find(i => i.code === code) || { v: 0 }).v : 0;
+          if (Math.abs(x) < 0.5 && Math.abs(y) < 0.5) return;
+          line(names.get(code), x, y, { indent: grp !== top ? 2 : 1 });
+        });
+      });
+    };
+    // 자산
+    const assetTops = ['유동자산', '비유동자산'];
+    line('자산', sumTop(A, assetTops), sumTop(B, assetTops), { bold: true, bg: true });
+    line('유동자산', sumTop(A, ['유동자산']), sumTop(B, ['유동자산']), { bold: true, indent: 1 });
+    emitGroups(null, [['유동자산', '당좌자산'], ['유동자산', '재고자산']]);
+    line('비유동자산', sumTop(A, ['비유동자산']), sumTop(B, ['비유동자산']), { bold: true, indent: 1 });
+    emitGroups(null, [['비유동자산', '투자자산'], ['비유동자산', '유형자산'], ['비유동자산', '무형자산'], ['비유동자산', '기타비유동자산']]);
+    // 부채
+    const debtTops = ['유동부채', '비유동부채'];
+    line('부채', sumTop(A, debtTops), sumTop(B, debtTops), { bold: true, bg: true });
+    emitGroups(null, [['유동부채', '유동부채'], ['비유동부채', '비유동부채']]);
+    // 자본
+    line('자본', sumTop(A, ['자본']), sumTop(B, ['자본']), { bold: true, bg: true });
+    emitGroups(null, [['자본', '자본금'], ['자본', '자본잉여금'], ['자본', '자본조정'], ['자본', '기타포괄손익누계액'], ['자본', '이익잉여금']]);
+    const tl = sumTop(A, debtTops.concat(['자본'])), tlb = sumTop(B, debtTops.concat(['자본']));
+    line('부채와 자본 총계', tl, tlb, { bold: true, bg: true });
+    const ta = sumTop(A, assetTops), diff = Math.round(ta - tl);
+    const dateInput = `<label>기준일 <input type="date" id="ldBsDate" value="${esc(to)}"></label>`;
+    return `<div class="panel"><div class="panel-header"><h2 style="font-size:15px">${year}년 재무상태표 <span class="ld-note" style="margin-left:8px">(시산표 기준 — 기초잔액 + 전표 누계)</span></h2></div>
+      <div class="ld-row" style="margin:6px 0">${dateInput}<span class="ld-note">${hasPrev ? `비교: ${esc(prevTo)} (전기말)` : '전기말 자료가 없어 비교는 생략했습니다.'} · ${diff === 0 ? '<span class="ld-ok">자산 = 부채 + 자본 일치</span>' : `<span class="ld-warn">자산과 부채+자본이 ${fmtSigned(diff)} 차이납니다</span>`}</span></div>
+      <p class="ld-note">당기순이익은 수익·비용 계정 전표 합계이며, 결산 분개 전에는 더존의 확정 재무상태표와 다를 수 있습니다.</p>
+      <div class="ld-scroll" style="max-height:640px"><table class="table"><thead><tr>${th}</tr></thead><tbody>${rowsHtml.join('')}</tbody></table></div></div>`;
   }
 
   /* 거래처별 기초잔액 (거래처원장 잔액) */
