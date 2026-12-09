@@ -1534,6 +1534,291 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
 
   /* ── 진입 ── */
   const panes = { fund: () => renderFund(), daily: () => renderDaily(), cmp: () => renderCmp(), pl: () => renderPl(), data: renderData };
+  /* ===== 월결산서: 자금현황(전표) 자료로 백데이터 4종 만들기 =====
+     더존 보고서와 같은 모양의 엑셀(재무상태표 / 손익계산서 / 기간별손익계산서 당해 / 전년동기)을 만들어
+     월결산서 화면의 업로드 칸에 채워 넣는다. 이후 미리보기·확정은 기존 방식 그대로. */
+  const MCL = {};
+  MCL.iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  MCL.rd = v => Math.round(+v || 0);
+  MCL.nz = v => Math.abs(+v || 0) >= 0.5;
+  MCL.CONTRA = { '10900': '10800', '11100': '11000', '20300': '20200', '20700': '20600', '20900': '20800', '21300': '21200' };
+  MCL.COGS_DETAIL = ['기초상품재고액', '당기상품매입액', '매입할인', '기말상품재고액'];
+  MCL.HEADS = { 'Ⅰ.매출액': 'sales', 'Ⅱ.매출원가': 'cogs', 'Ⅲ.매출총이익': null, 'Ⅳ.판매관리비': 'sga', 'Ⅴ.영업이익': null, 'Ⅵ.영업외수익': 'inc', 'Ⅶ.영업외비용': 'exp', 'Ⅷ.법인세비용차감전순이익': null, 'Ⅸ.법인세비용': 'tax', 'Ⅹ.당기순이익': null };
+
+  // 월말(전년 말 포함) 시산표를 한꺼번에 가져온다. snaps[0]=전년 말, snaps[m]=m월 말(마지막 달은 기준일)
+  MCL.fetch = async function (baseISO) {
+    const y = +baseISO.slice(0, 4), cut = +baseISO.slice(5, 7);
+    const dates = [MCL.iso(y - 1, 12, 31)];
+    for (let m = 1; m <= cut; m++) dates.push(m === cut ? baseISO : MCL.iso(y, m, new Date(y, m, 0).getDate()));
+    const [snaps, acc] = await Promise.all([
+      Promise.all(dates.map(d => apiGet({ action: 'tb', to: d }).then(r => r.rows || []))),
+      apiGet({ action: 'accounts' }).then(r => r.accounts || []).catch(() => [])]);
+    return { y, cut, snaps, acc };
+  };
+
+  // 손익 계정: 월별 금액(수익=대변, 비용=차변). amt[0]=1월~기준월 합계
+  MCL.plAccounts = function (snaps, cut) {
+    const A = {};
+    snaps.forEach((rows, i) => rows.forEach(r => {
+      if (r.acct_type !== 'revenue' && r.acct_type !== 'expense') return;
+      const a = A[r.account_code] || (A[r.account_code] = { code: r.account_code, name: strip(r.account_name), type: r.acct_type, end: Array(cut + 1).fill(0) });
+      a.end[i] = +r.ending || 0;
+    }));
+    const sec = { sales: [], cogs: [], sga: [], inc: [], exp: [], tax: [] };
+    Object.values(A).sort((x, y) => x.code.localeCompare(y.code)).forEach(a => {
+      a.end[0] = 0;
+      const sg = a.type === 'revenue' ? -1 : 1;
+      a.amt = Array(cut + 1).fill(0);
+      for (let m = 1; m <= cut; m++) { a.amt[m] = sg * (a.end[m] - a.end[m - 1]); a.amt[0] += a.amt[m]; }
+      if (!a.amt.some(MCL.nz)) return;
+      const c = parseInt(a.code, 10);
+      if (a.type === 'revenue') (c < 45000 ? sec.sales : sec.inc).push(a);
+      else if (c >= 90000 && /법인세/.test(a.name)) sec.tax.push(a);
+      else if (c < 80000) sec.cogs.push(a);
+      else if (c < 90000) sec.sga.push(a);
+      else sec.exp.push(a);
+    });
+    return sec;
+  };
+
+  // 상품 재고(상품 + 매입할인) 월말 잔액, 월별 매입액·매입할인
+  MCL.inventory = function (snaps) {
+    const g = (rows, code) => rows.find(r => r.account_code === code) || {};
+    const inv = snaps.map(rows => (+g(rows, '14600').ending || 0) + (+g(rows, '16000').ending || 0));
+    const pur = [0], disc = [0];
+    for (let m = 1; m < snaps.length; m++) {
+      pur[m] = (+g(snaps[m], '14600').debit || 0) - (+g(snaps[m - 1], '14600').debit || 0);
+      disc[m] = (+g(snaps[m], '16000').credit || 0) - (+g(snaps[m - 1], '16000').credit || 0);
+    }
+    return { inv, pur, disc };
+  };
+
+  // 더존 손익계산서 순서의 행 목록. amt = [계, 1월 … cut월]
+  MCL.plRows = function (sec, I, cut, opt) {
+    const N = cut + 1, sumA = arr => { const t = Array(N).fill(0); arr.forEach(a => a.amt.forEach((v, i) => { t[i] += v; })); return t; };
+    const sub = (x, y) => x.map((v, i) => v - y[i]), add = (x, y) => x.map((v, i) => v + y[i]);
+    const sales = sumA(sec.sales), cogs = sumA(sec.cogs), sga = sumA(sec.sga), inc = sumA(sec.inc), exp = sumA(sec.exp), tax = sumA(sec.tax);
+    const gross = sub(sales, cogs), op = sub(gross, sga), pre = sub(add(op, inc), exp), net = sub(pre, tax);
+    const rows = [], head = (label, amt) => rows.push({ label, kind: 'head', amt }), item = (label, amt, kind, code) => rows.push({ label, kind: kind || 'item', amt, code });
+    const detail = () => {
+      const a = [], p = [], d = [], e = [];
+      for (let m = 0; m < N; m++) {
+        a[m] = m === 0 ? I.inv[0] : I.inv[m - 1]; e[m] = m === 0 ? I.inv[cut] : I.inv[m];
+        p[m] = m === 0 ? 0 : I.pur[m]; d[m] = m === 0 ? 0 : I.disc[m];
+        if (m > 0) { p[0] += p[m]; d[0] += d[m]; }
+      }
+      item('기초상품재고액', a, 'cdet'); item('당기상품매입액', p, 'cdet'); item('매입할인', d, 'cdet'); item('기말상품재고액', e, 'cdet');
+    };
+    head('Ⅰ.매출액', sales); sec.sales.forEach(a => item(a.name, a.amt, 'item', a.code));
+    head('Ⅱ.매출원가', cogs);
+    sec.cogs.forEach(a => { item(a.name, a.amt, a.name === '상품매출원가' ? 'cogs' : 'item', a.code); if (a.name === '상품매출원가') detail(); });
+    head('Ⅲ.매출총이익', gross);
+    head('Ⅳ.판매관리비', sga); sec.sga.forEach(a => item(a.name, a.amt, 'item', a.code));
+    head('Ⅴ.영업이익', op);
+    head('Ⅵ.영업외수익', inc); sec.inc.forEach(a => item(a.name, a.amt, 'item', a.code));
+    head('Ⅶ.영업외비용', exp); sec.exp.forEach(a => item(a.name, a.amt, 'item', a.code));
+    head('Ⅷ.법인세비용차감전순이익', pre);
+    head('Ⅸ.법인세비용', tax); if (opt && opt.taxItems) sec.tax.forEach(a => item(a.name, a.amt, 'item', a.code));
+    head('Ⅹ.당기순이익', net);
+    return rows;
+  };
+
+  // 기간별손익계산서(당해)
+  MCL.monthlySheet = function (rows, cut) {
+    const out = [['과  목', '계'].concat(MONTHS.map(m => m + '월'))];
+    rows.forEach(r => out.push([r.label].concat(r.amt.map(MCL.rd), Array(12 - cut).fill(null))));
+    return out;
+  };
+
+  // 손익계산서(당기 누계 + 전기 연간). prior = 업로드한 전년도 연간 행 [{label, indent, amounts}]
+  MCL.annualSheet = function (rows, prior, y, acc) {
+    const pmap = {}; (prior || []).forEach(r => { if (!(r.label in pmap)) pmap[r.label] = +r.amounts['0'] || 0; });
+    // 전기에만 있는 계정 행을 같은 구역에 끼워 넣는다(계정코드 순)
+    const name2code = {}; acc.forEach(a => { name2code[strip(a.account_name)] = a.account_code; });
+    const secOf = {}; let cur = null;
+    (prior || []).forEach(r => {
+      if (r.label in MCL.HEADS) { cur = MCL.HEADS[r.label]; return; }
+      if (cur && !MCL.COGS_DETAIL.includes(r.label)) secOf[r.label] = cur;
+    });
+    const have = new Set(rows.map(r => r.label));
+    const extra = {}; Object.keys(secOf).forEach(l => { if (!have.has(l) && MCL.nz(pmap[l])) (extra[secOf[l]] = extra[secOf[l]] || []).push(l); });
+    const order = [];   // 구역 순서대로 (머리행 → 항목행)
+    let sec = null, items = [];
+    const flush = () => {
+      if (sec && extra[sec]) extra[sec].forEach(l => items.push({ label: l, kind: 'item', amt: null, code: name2code[l] || '999999' }));
+      order.push(...items); items = [];
+    };
+    rows.forEach(r => {
+      if (r.kind === 'head') { flush(); sec = MCL.HEADS[r.label]; order.push(r); return; }
+      if (sec === 'cogs' || !sec) { order.push(r); return; }
+      items.push(r);
+    });
+    flush();
+    // 구역별 항목은 계정코드 순으로 정렬(현재 행은 이미 코드 순이므로, 전기 전용 행만 코드 위치에 맞춰 삽입)
+    const codeOf = {};
+    const res = []; let i = 0;
+    while (i < order.length) {
+      const r = order[i];
+      if (r.kind === 'head' && ['sales', 'sga', 'inc', 'exp', 'tax'].includes(MCL.HEADS[r.label])) {
+        res.push(r); i++;
+        const blk = []; while (i < order.length && order[i].kind !== 'head') { blk.push(order[i]); i++; }
+        blk.sort((p, q) => String(p.code || name2code[p.label] || '999999').localeCompare(String(q.code || name2code[q.label] || '999999')));
+        res.push(...blk);
+      } else { res.push(r); i++; }
+    }
+    const no = y - 1991;
+    const out = [['과  목', `제 ${no} (당)기`, null, `제 ${no - 1} (전)기`, null], [null, '금    액', null, '금   액', null]];
+    res.forEach(r => {
+      const cur = r.amt ? MCL.rd(r.amt[0]) : 0, pv = MCL.rd(pmap[r.label]);
+      const big = r.kind === 'head' || r.kind === 'cogs';
+      out.push([r.label, big ? 0 : cur, big ? cur : 0, big ? 0 : pv, big ? pv : 0]);
+    });
+    return out;
+  };
+
+  // 전년동기 기간별손익계산서: 업로드한 전년도 월별 자료를 기준월까지만 잘라서 사용
+  MCL.priorMonthlySheet = function (rows, cut) {
+    const out = [['과  목', '계'].concat(MONTHS.map(m => m + '월'))];
+    rows.forEach(r => {
+      const mm = MONTHS.map(m => (m <= cut ? MCL.rd(r.amounts[String(m)]) : null));
+      // 기준월까지 모두 0인 세부 계정은 더존 전년동기 보고서와 같게 뺀다(머리행은 유지)
+      if (!(r.label in MCL.HEADS) && !mm.slice(0, cut).some(v => v)) return;
+      let tot;
+      if (r.label === '기초상품재고액') tot = mm[0]; else if (r.label === '기말상품재고액') tot = mm[cut - 1];
+      else tot = mm.slice(0, cut).reduce((s, v) => s + (v || 0), 0);
+      out.push([r.label, tot].concat(mm));
+    });
+    return out;
+  };
+
+  // 재무상태표: 시산표(기초잔액 + 전표 누계)를 더존 재무상태표 모양으로
+  MCL.bsSheet = function (cur, prev, y, priorNi) {
+    const norm = rows => {
+      const M = {}; let pl = 0;
+      rows.forEach(r => {
+        const e = +r.ending || 0;
+        if (r.acct_type === 'revenue' || r.acct_type === 'expense') { pl += e; return; }
+        M[r.account_code] = { code: r.account_code, name: strip(r.account_name), type: r.acct_type, v: (r.acct_type === 'asset' ? 1 : -1) * e };
+      });
+      // 상품 = 상품 + 매입할인(재고 차감)
+      if (M['16000']) { if (M['14600']) M['14600'].v += M['16000'].v; delete M['16000']; }
+      // 미처분이익잉여금 = 이월이익잉여금 + 처분전이익잉여금 + 당기순이익(손익 합계의 반대)
+      const u = (M['37500'] ? M['37500'].v : 0) + (M['37700'] ? M['37700'].v : 0) - pl;
+      delete M['37500']; delete M['37700'];
+      M['37500'] = { code: '37500', name: '미처분이익잉여금', type: 'equity', v: u };
+      return { M, ni: -pl };
+    };
+    const A = norm(cur), B = norm(prev);
+    const codes = [...new Set([...Object.keys(A.M), ...Object.keys(B.M)])].sort();
+    const get = (X, c) => (X.M[c] ? X.M[c].v : 0);
+    const nameOf = c => (A.M[c] || B.M[c] || {}).name;
+    const typeOf = c => (A.M[c] || B.M[c] || {}).type;
+    const out = [['과  목', `제 ${y - 1991} (당)기`, null, `제 ${y - 1992} (전)기`, null], [null, '금    액', null, '금   액', null]];
+    const put = (label, b, c, d, e) => out.push([label, b == null ? null : MCL.rd(b), c == null ? null : MCL.rd(c), d == null ? null : MCL.rd(d), e == null ? null : MCL.rd(e)]);
+    const tot = { a: [0, 0] };
+    const grpRows = (pred) => {   // 그룹 안의 행을 만들고 [당기합, 전기합]을 반환
+      const rowsOut = []; let sa = 0, sb = 0;
+      codes.filter(c => typeOf(c) && pred(c, typeOf(c)) && !MCL.CONTRA[c]).forEach(c => {
+        const ct = Object.keys(MCL.CONTRA).find(k => MCL.CONTRA[k] === c);
+        const x = get(A, c), y0 = get(B, c), cx = ct ? get(A, ct) : 0, cy = ct ? get(B, ct) : 0;
+        if (![x, y0, cx, cy].some(MCL.nz)) return;
+        if (ct && [cx, cy].some(MCL.nz)) {
+          rowsOut.push([nameOf(c), x, null, y0, null]);
+          rowsOut.push([A.M[ct] ? A.M[ct].name : (B.M[ct] || {}).name || '대손충당금', Math.abs(cx), x + cx, Math.abs(cy), y0 + cy]);
+          sa += x + cx; sb += y0 + cy;
+        } else { rowsOut.push([nameOf(c), null, x, null, y0]); sa += x; sb += y0; }
+      });
+      return { rowsOut, sa, sb };
+    };
+    const emit = (label, g) => { if (!g.rowsOut.length) { out.push([label, null, null, null, null]); return; } put(label, null, g.sa, null, g.sb); g.rowsOut.forEach(r => out.push(r.map((v, i) => (i && v != null ? MCL.rd(v) : v)))); };
+    const grp = (top, name) => (c, t) => { const x = bsGroup(c, t); return x[0] === top && x[1] === name; };
+    // 자산
+    out.push(['자산', null, null, null, null]);
+    const gA = grp('유동자산', '당좌자산'), gI = grp('유동자산', '재고자산');
+    const cA = grpRows(gA), cI = grpRows(gI);
+    put('Ⅰ.유동자산', null, cA.sa + cI.sa, null, cA.sb + cI.sb);
+    emit('(1)당좌자산', cA); emit('(2)재고자산', cI);
+    const nI = grpRows(grp('비유동자산', '투자자산')), nT = grpRows(grp('비유동자산', '유형자산')), nM = grpRows(grp('비유동자산', '무형자산')), nO = grpRows(grp('비유동자산', '기타비유동자산'));
+    put('Ⅱ.비유동자산', null, nI.sa + nT.sa + nM.sa + nO.sa, null, nI.sb + nT.sb + nM.sb + nO.sb);
+    emit('(1)투자자산', nI); emit('(2)유형자산', nT); emit('(3)무형자산', nM); emit('(4)기타비유동자산', nO);
+    const ta = cA.sa + cI.sa + nI.sa + nT.sa + nM.sa + nO.sa, tb0 = cA.sb + cI.sb + nI.sb + nT.sb + nM.sb + nO.sb;
+    put('자산총계', null, ta, null, tb0);
+    // 부채
+    out.push(['부채', null, null, null, null]);
+    const lC = grpRows((c, t) => t === 'liability' && parseInt(c, 10) < 29000), lN = grpRows((c, t) => t === 'liability' && parseInt(c, 10) >= 29000);
+    emit('Ⅰ.유동부채', lC); emit('Ⅱ.비유동부채', lN);
+    put('부채총계', null, lC.sa + lN.sa, null, lC.sb + lN.sb);
+    // 자본
+    out.push(['자본', null, null, null, null]);
+    const eq = (h) => grpRows((c, t) => t === 'equity' && bsGroup(c, t)[1] === h);
+    const e1 = eq('자본금'), e2 = eq('자본잉여금'), e3 = eq('자본조정'), e4 = eq('기타포괄손익누계액'), e5 = eq('이익잉여금');
+    emit('Ⅰ.자본금', e1); emit('Ⅱ.자본잉여금', e2); emit('Ⅲ.자본조정', e3); emit('Ⅳ.기타포괄손익누계액', e4); emit('Ⅴ.이익잉여금', e5);
+    // 더존 재무상태표처럼 미처분이익잉여금 아래에 당기·전기 순이익을 글자로 적어 둔다
+    const won = v => Math.round(v).toLocaleString('ko-KR') + '원';
+    out.push(['( 당 기 순 이 익 )', null, null, null, null]);
+    out.push(['   당기 :     ' + won(A.ni), null, null, null, null]);
+    out.push(['   전기 :     ' + (priorNi == null ? '-' : won(priorNi)), null, null, null, null]);
+    const te = e1.sa + e2.sa + e3.sa + e4.sa + e5.sa, teb = e1.sb + e2.sb + e3.sb + e4.sb + e5.sb;
+    put('자본총계', null, te, null, teb);
+    put('부채및자본총계', null, lC.sa + lN.sa + te, null, lC.sb + lN.sb + teb);
+    return { aoa: out, diff: Math.round(ta - (lC.sa + lN.sa + te)), diffPrev: Math.round(tb0 - (lC.sb + lN.sb + teb)), ni: A.ni };
+  };
+
+  MCL.file = (aoa, name) => {
+    const ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+    const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    return new File([buf], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  };
+  MCL.setInput = (id, file) => {
+    const inp = document.getElementById(id); if (!inp) return false;
+    const dt = new DataTransfer(); dt.items.add(file); inp.files = dt.files;
+    inp.dispatchEvent(new Event('change', { bubbles: true })); return true;
+  };
+
+  // 화면 버튼에서 호출. build()만 따로 쓰면 파일 없이 결과만 얻을 수 있다(검증용)
+  MCL.build = async function (baseISO) {
+    if (!state.status) state.status = await apiGet({ action: 'status' });
+    const D = await MCL.fetch(baseISO), { y, cut, snaps, acc } = D;
+    const sec = MCL.plAccounts(snaps, cut), I = MCL.inventory(snaps);
+    const rowsM = MCL.plRows(sec, I, cut, {}), rowsA = MCL.plRows(sec, I, cut, { taxItems: true });
+    const [pm, pa] = await Promise.all([fsMonthly(y - 1), fsAnnual(y - 1)]);
+    const pr = pa ? pa.rows.find(x => x.label === 'Ⅹ.당기순이익') : null;
+    const bs = MCL.bsSheet(snaps[snaps.length - 1], snaps[0], y, pr ? +pr.amounts['0'] : null);
+    return {
+      y, cut, bs, hasPrior: !!pm,
+      sheets: {
+        bs: bs.aoa,
+        is: MCL.annualSheet(rowsA, pa ? pa.rows : null, y, acc),
+        plc: MCL.monthlySheet(rowsM, cut),
+        plp: pm ? MCL.priorMonthlySheet(pm.rows, cut) : null,
+      },
+    };
+  };
+
+  window.mcFillFromLedger = async function () {
+    const say = (m, t) => { if (window.showMcStatus) window.showMcStatus(m, t); };
+    const base = (document.getElementById('mcBaseDate') || {}).value;
+    if (!base) { say('기준일자를 먼저 선택해 주세요.', 'error'); return; }
+    const btn = document.getElementById('mcFromLedgerBtn'); if (btn) btn.disabled = true;
+    say('자금현황 전표로 백데이터를 만드는 중…', 'running');
+    try {
+      const r = await MCL.build(base), s = r.sheets, st = state.status || {};
+      MCL.setInput('mcBsFile', MCL.file(s.bs, `재무상태표_자금현황_${base}.xlsx`));
+      MCL.setInput('mcIsFile', MCL.file(s.is, `손익계산서_자금현황_${base}.xlsx`));
+      MCL.setInput('mcPlCurrentFile', MCL.file(s.plc, `기간별손익계산서_자금현황_${base}.xlsx`));
+      let msg = `자금현황 전표로 재무상태표·손익계산서·기간별손익(당해)을 채웠습니다. 전표 반영 기간 ${st.voucher_first || '-'} ~ ${st.voucher_last || '-'}.`;
+      if (s.plp) MCL.setInput('mcPlPriorFile', MCL.file(s.plp, `기간별손익계산서_전년동기_${base}.xlsx`));
+      else msg += ` ${r.y - 1}년 손익 자료가 없어 전년동기는 비워 두었습니다(직접 올려 주세요).`;
+      if (st.voucher_last && st.voucher_last < base) msg += ` ⚠ 전표가 ${st.voucher_last}까지만 있어 기준일 이후 거래는 반영되지 않았습니다.`;
+      if (st.voucher_first && st.voucher_first > `${r.y}-01-01`) msg += ` ⚠ 전표가 ${st.voucher_first}부터 있어 그 이전 손익은 빠져 있을 수 있습니다.`;
+      msg += r.bs.diff === 0 ? ' 재무상태표 자산 = 부채 + 자본 일치.' : ` ⚠ 재무상태표 자산 − (부채+자본) 차이 ${r.bs.diff.toLocaleString('ko-KR')}원.`;
+      say(msg + ' 아래 ① 미리보기 생성을 눌러 확인해 주세요.', r.bs.diff === 0 ? 'success' : 'error');
+    } catch (e) { say('자금현황 자료로 채우지 못했습니다: ' + e.message, 'error'); }
+    if (btn) btn.disabled = false;
+  };
+  window.__MCL = MCL;
+
   window.initLedger = function () {
     if (!hrPassword()) { q('#ldGate').style.display = ''; q('#ldMain').style.display = 'none'; return; }
     q('#ldGate').style.display = 'none'; q('#ldMain').style.display = '';
