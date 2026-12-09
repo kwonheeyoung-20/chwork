@@ -57,11 +57,37 @@
     #section-ledger td.ld-ell{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     #section-ledger .ld-subtab{padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer}
     #section-ledger .ld-subtab.active{background:var(--accent,#1d4ed8);color:#fff;border-color:var(--accent,#1d4ed8)}
-    #section-ledger .ld-fsg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
-    #section-ledger .ld-fsc{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface)}
-    #section-ledger .ld-fsc .l{font-size:12px;color:var(--text-muted)} #section-ledger .ld-fsc .v{font-size:19px;font-weight:700;margin-top:2px} #section-ledger .ld-fsc .s{font-size:11.5px;color:var(--text-muted);margin-top:2px}
-    #section-ledger .ld-fsc.main{background:var(--text-primary);color:var(--surface);border-color:var(--text-primary)} #section-ledger .ld-fsc.main .l,#section-ledger .ld-fsc.main .s{color:inherit;opacity:.8}
-    @media(max-width:900px){#section-ledger .ld-fsg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    #section-ledger .ld-fgrp{display:grid;grid-template-columns:3fr 2fr 1fr;gap:26px;margin-bottom:8px}
+    #section-ledger .ld-fcap{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--cap);margin:0 0 9px 4px}
+    #section-ledger .ld-fcap i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--cap);box-shadow:0 0 0 3px var(--capbg)}
+    #section-ledger .ld-frow{display:grid;gap:14px}
+    #section-ledger .ld-g-fund{--cap:#1d5fb4;--capbg:#cfe2fa} #section-ledger .ld-g-claim{--cap:#c2610c;--capbg:#fbdcb8} #section-ledger .ld-g-save{--cap:#5a43c4;--capbg:#dcd5f8}
+    #section-ledger .ld3{position:relative;border-radius:16px;padding:16px 16px 14px;color:var(--tx);overflow:hidden;min-width:0;
+      background:linear-gradient(165deg,var(--hi) 0%,var(--mid) 55%,var(--lo) 100%);border:1px solid var(--bd);
+      box-shadow:inset 0 2px 0 rgba(255,255,255,.95),inset 0 -3px 0 var(--edge),0 2px 3px rgba(15,23,42,.18),0 14px 26px -8px var(--sh);transition:transform .15s,box-shadow .15s}
+    #section-ledger .ld3:hover{transform:translateY(-4px);box-shadow:inset 0 2px 0 rgba(255,255,255,.95),inset 0 -3px 0 var(--edge),0 3px 4px rgba(15,23,42,.2),0 22px 34px -10px var(--sh)}
+    #section-ledger .ld3:before{content:"";position:absolute;left:0;right:0;top:0;height:7px;background:var(--bar)}
+    #section-ledger .ld3:after{content:"";position:absolute;right:-26px;top:-30px;width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.55),rgba(255,255,255,0) 70%)}
+    #section-ledger .ld3 .ic{display:inline-flex;flex:none;width:30px;height:30px;border-radius:10px;align-items:center;justify-content:center;font-size:15px;margin-right:8px;background:linear-gradient(180deg,var(--bar2),var(--bar));color:#fff;box-shadow:0 4px 8px var(--sh),inset 0 1px 0 rgba(255,255,255,.45);text-shadow:0 1px 1px rgba(0,0,0,.25)}
+    #section-ledger .ld3 .l{font-size:12.5px;font-weight:700;display:flex;align-items:center;margin-top:5px;position:relative;z-index:1}
+    #section-ledger .ld3 .v{font-size:22px;font-weight:800;margin-top:10px;letter-spacing:-.4px;font-variant-numeric:tabular-nums;text-shadow:0 1px 0 rgba(255,255,255,.7);position:relative;z-index:1;white-space:nowrap}
+    #section-ledger .ld3 .s{font-size:11px;margin-top:3px;opacity:.88;font-weight:500;position:relative;z-index:1;word-break:keep-all}
+    #section-ledger .c-navy{--bd:#08275a;--hi:#3b86d6;--mid:#1f63b8;--lo:#0f438a;--edge:rgba(0,0,0,.25);--sh:rgba(15,67,138,.7);--bar:#9fd0ff;--bar2:rgba(255,255,255,.35);--tx:#fff}
+    #section-ledger .c-navy .v{text-shadow:0 2px 3px rgba(0,0,0,.4)} #section-ledger .c-navy .ic{background:rgba(255,255,255,.25)}
+    #section-ledger .c-blue{--bd:#6aa6e6;--hi:#f2f8ff;--mid:#d6e8fb;--lo:#b3d3f4;--edge:rgba(40,110,200,.28);--sh:rgba(31,99,184,.6);--bar:#1f63b8;--bar2:#4c93e6;--tx:#0b3a73}
+    #section-ledger .c-sky{--bd:#7cc3e8;--hi:#f1fbff;--mid:#d4f0fb;--lo:#aee1f5;--edge:rgba(20,140,190,.28);--sh:rgba(14,140,196,.55);--bar:#0e8cc4;--bar2:#42b7e6;--tx:#07456a}
+    #section-ledger .c-amber{--bd:#f0b259;--hi:#fff8e6;--mid:#ffe6b0;--lo:#fbd079;--edge:rgba(200,120,10,.3);--sh:rgba(214,130,10,.6);--bar:#d97a06;--bar2:#f2a63b;--tx:#5a3205}
+    #section-ledger .c-coral{--bd:#f09a78;--hi:#fff3ec;--mid:#fed3bf;--lo:#fabb9d;--edge:rgba(205,80,35,.3);--sh:rgba(220,85,40,.6);--bar:#dc4f1f;--bar2:#f07d52;--tx:#6a230d}
+    #section-ledger .c-violet{--bd:#a89ff0;--hi:#f7f5ff;--mid:#dcd6fb;--lo:#c2baf5;--edge:rgba(95,75,205,.3);--sh:rgba(100,80,215,.6);--bar:#5a43c4;--bar2:#8672ee;--tx:#2d2278}
+    #section-ledger .c-green{--bd:#8cc65a;--hi:#f3fbe9;--mid:#d5eeb4;--lo:#b6df86;--edge:rgba(70,140,20,.3);--sh:rgba(70,140,20,.6);--bar:#3f8f12;--bar2:#6fbf3a;--tx:#1d4608}
+    #section-ledger .c-red{--bd:#f09090;--hi:#fff2f2;--mid:#fbcdcd;--lo:#f6a9a9;--edge:rgba(210,50,50,.3);--sh:rgba(215,55,55,.6);--bar:#d63030;--bar2:#f06666;--tx:#6a1515}
+    #section-ledger .c-teal{--bd:#59c2b0;--hi:#effcf9;--mid:#c3f0e7;--lo:#92e0d1;--edge:rgba(10,140,120,.3);--sh:rgba(10,150,130,.6);--bar:#0b8f7b;--bar2:#2fc2ab;--tx:#05453b}
+    #section-ledger .c-rose{--bd:#e48fb3;--hi:#fff1f6;--mid:#fbcfe0;--lo:#f4a8c8;--edge:rgba(200,50,110,.3);--sh:rgba(205,50,115,.6);--bar:#c92a6d;--bar2:#ea6a9f;--tx:#6a1236}
+    #section-ledger .ld-kp6{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:30px}
+    #section-ledger .ld-p3d{border-radius:16px;border:1px solid #dbe2ee;box-shadow:inset 0 2px 0 #fff,0 2px 3px rgba(15,23,42,.1),0 18px 32px -14px rgba(15,23,42,.4)}
+    #section-ledger .ld-p3d th{background:linear-gradient(180deg,#ece9ff,#d9d3fa)!important;color:#2d2278!important;font-weight:700}
+    #section-ledger .ld-chip{font-size:11.5px;padding:4px 11px;border-radius:999px;background:linear-gradient(180deg,#8672ee,#5a43c4);color:#fff;box-shadow:0 3px 7px rgba(90,67,196,.55),inset 0 1px 0 rgba(255,255,255,.4);font-weight:600}
+    @media(max-width:1100px){#section-ledger .ld-fgrp{grid-template-columns:1fr}}
     #section-ledger .ld-tab.ld-right{margin-left:auto;border-style:dashed}
     #section-ledger .ld-tab.active{background:var(--text-primary);color:var(--surface);border-color:var(--text-primary)}
     #section-ledger .ld-pane{display:none;flex-direction:column;gap:16px}
@@ -176,24 +202,30 @@
     const contractSum = docs.reduce((a, x) => a + (Number(x.investment_amount) || 0), 0);
     const stfRows = docs.map(x => `<tr><td>${esc(x.vendor_name || '-')}</td><td class="ld-t" title="${esc(x.contract_title || '')}">${esc(x.contract_title || '-')}</td><td class="num">${x.investment_amount != null ? fmt(x.investment_amount) : '-'}</td><td class="num">${x.return_rate != null ? esc(x.return_rate) + '%' : '-'}</td><td>${esc((x.contract_end_date || '').slice(2))} ${dd(x.contract_end_date)}</td></tr>`).join('');
     const stfDiff = sum.stf - contractSum;
-    const stfBlock = pending ? '<p class="ld-note">계약·환율 정보를 불러오는 중…</p>' : CD ? `<div class="panel" style="margin:0"><div class="panel-header"><h2 style="font-size:14px">단기금융상품 계약 현황 <span class="ld-note">(계약/증빙관리의 금융상품 · 해지 제외 · 새로 입력하면 자동 반영)</span></h2></div>
+    const stfBlock = pending ? '<p class="ld-note">계약·환율 정보를 불러오는 중…</p>' : CD ? `<div class="panel ld-p3d" style="margin:0"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip">단기금융상품</span> 계약 현황 <span class="ld-note">(계약/증빙관리의 금융상품 · 해지 제외 · 새로 입력하면 자동 반영)</span></h2></div>
         <div class="ld-scroll"><table class="table ld-dense"><thead><tr><th>금융기관</th><th>상품</th><th class="num">가입금액</th><th class="num">이율</th><th>만기</th></tr></thead>
         <tbody>${stfRows || '<tr><td colspan="5" class="ld-note">등록된 금융상품이 없습니다.</td></tr>'}</tbody>
         <tfoot><tr><td colspan="2"><b>계약 합계</b></td><td class="num"><b>${fmt(contractSum)}</b></td><td colspan="2" class="ld-note">장부 ${fmt(sum.stf)}${Math.abs(stfDiff) >= 1 ? ` · <span class="neg">차이 ${fmtSigned(stfDiff)}</span>` : ' · 일치'}</td></tr></tfoot></table></div></div>`
       : '<p class="ld-note">계약/증빙관리 정보를 불러오지 못했습니다.</p>';
-    const fxBlock = fxLines ? `<div class="panel" style="margin:0"><div class="panel-header"><h2 style="font-size:14px">외화 · 장부환율 vs 현재환율</h2></div>
+    const fxBlock = fxLines ? `<div class="panel ld-p3d" style="margin:0"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip" style="background:linear-gradient(180deg,#42b7e6,#0e8cc4)">외화</span> 장부환율 vs 현재환율</h2></div>
         <table class="table ld-dense"><thead><tr><th>통화·잔액</th><th class="num">장부환율</th><th class="num">현재환율</th><th class="num">평가금액</th><th class="num">환차익(손)</th></tr></thead><tbody>${fxLines}</tbody>
         <tfoot><tr><td colspan="4"><b>합계 환차익(손)</b></td><td class="num ${fxDiff >= 0 ? 'pos' : 'neg'}"><b>${fmtSigned(fxDiff)}</b></td></tr></tfoot></table>${fxNote ? `<p class="ld-note" style="margin-top:4px">${esc(fxNote)}</p>` : ''}</div>`
       : (fxNote ? `<p class="ld-note">${esc(fxNote)}</p>` : '');
-    return `<div class="ld-fsg">
-        <div class="ld-fsc main"><div class="l">가용자금 (현금+예금+외화)</div><div class="v">${fmt(avail)}</div><div class="s">장부 기준${fxDiff ? ` · 외화 현재환율 반영 시 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}</div></div>
-        <div class="ld-fsc"><div class="l">현금</div><div class="v">${fmt(sum.cash)}</div>${sum.other ? `<div class="s" title="${esc(otherNames.join(' / '))}">그 외 현금성 계정 ${fmt(sum.other)}: ${esc(otherNames.join(', '))}</div>` : ''}</div>
-        <div class="ld-fsc"><div class="l">예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxBook)}</div><div class="s">보통예금 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}${fxDiff ? `<br>외화 현재환율 평가 ${fmt(fxVal)} (${fmtSigned(fxDiff)})` : ''}</div></div>
-        <div class="ld-fsc"><div class="l">받을어음</div><div class="v">${fmt(sum.bill)}</div></div>
-        <div class="ld-fsc"><div class="l">미수금</div><div class="v">${fmt(sum.recv)}</div></div>
-        <div class="ld-fsc"><div class="l">단기금융상품</div><div class="v">${fmt(sum.stf)}</div><div class="s">${docs.length}건 계약</div></div>
+    return `<div class="ld-fgrp">
+        <div class="ld-g-fund"><div class="ld-fcap"><i></i>자금 (바로 쓸 수 있는 돈)</div><div class="ld-frow" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div class="ld3 c-navy"><div class="l"><span class="ic">◆</span>가용자금</div><div class="v">${fmt(avail)}</div><div class="s">장부 기준${fxDiff ? ` · 환율 반영 시 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}</div></div>
+          <div class="ld3 c-blue"><div class="l"><span class="ic">₩</span>현금</div><div class="v">${fmt(sum.cash)}</div>${sum.other ? `<div class="s" title="${esc(otherNames.join(' / '))}">그 외 현금성 계정 ${fmt(sum.other)}: ${esc(otherNames.join(', '))}</div>` : '<div class="s">&nbsp;</div>'}</div>
+          <div class="ld3 c-sky"><div class="l"><span class="ic">▣</span>예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxBook)}</div><div class="s">보통 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}${fxDiff ? `<br>외화 현재환율 평가 ${fmt(fxVal)} (${fmtSigned(fxDiff)})` : ''}</div></div>
+        </div></div>
+        <div class="ld-g-claim"><div class="ld-fcap"><i></i>채권 (받을 돈)</div><div class="ld-frow" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="ld3 c-amber"><div class="l"><span class="ic">≡</span>받을어음</div><div class="v">${fmt(sum.bill)}</div><div class="s">&nbsp;</div></div>
+          <div class="ld3 c-coral"><div class="l"><span class="ic">◔</span>미수금</div><div class="v">${fmt(sum.recv)}</div><div class="s">&nbsp;</div></div>
+        </div></div>
+        <div class="ld-g-save"><div class="ld-fcap"><i></i>예치</div><div class="ld-frow" style="grid-template-columns:minmax(0,1fr)">
+          <div class="ld3 c-violet"><div class="l"><span class="ic">★</span>단기금융상품</div><div class="v">${fmt(sum.stf)}</div><div class="s">${docs.length}건 계약</div></div>
+        </div></div>
       </div>
-      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:12px;align-items:start">${stfBlock}${fxBlock}</div>`;
+      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px;align-items:start;margin-top:26px">${stfBlock}${fxBlock}</div>`;
   }
 
   /* 계좌별 잔액: 모든 계정을 계정당 한 줄(위 카드와 같은 순서)로 보여주고, 줄을 누르면 거래처·통화별 세부내역을 펼침 */
@@ -212,7 +244,7 @@
         if (cr.length) kids = cr.map(r => ({ label: r.currency === '?' ? '통화 미표기' : `${r.currency} ${fxFmt(r.bal_fx)} @${r.bal_fx ? rateFmt(r.bal_krw / r.bal_fx) : '-'}`, o: { prev_balance: r.prev_krw, in: r.in_krw, out: r.out_krw, balance: r.bal_krw } }));
       }
       const open = FUND_OPEN.has(g.code);
-      return `<tr class="ld-click${open ? ' open' : ''}" data-fold="${esc(g.code)}" style="cursor:pointer;background:var(--bg)"><td><span class="ld-arrow">${open ? '▾' : '▸'}</span> <b>${esc(g.name)}</b> <span class="ld-note">${kids.length}건 · 누르면 세부내역</span></td>${cells(sum)}</tr>`
+      return `<tr class="ld-click${open ? ' open' : ''}" data-fold="${esc(g.code)}" style="cursor:pointer;background:var(--bg)"><td><span class="ld-arrow">${open ? '▾' : '▸'}</span> <b>${esc(g.name)}</b> <span class="ld-note">${kids.length}건 · 누르면 세부내역${isClaimName(g.name) ? ' · 합계 제외' : ''}</span></td>${cells(sum)}</tr>`
         + kids.map(k => `<tr data-child="${esc(g.code)}" style="${open ? '' : 'display:none'}"><td style="padding-left:26px">${esc(k.label)}</td>${cells(k.o)}</tr>`).join('');
     }).join('');
   }
@@ -235,24 +267,24 @@
         </div>
         ${emptyNotice()}
         <div id="ldFundSum" data-d="${esc(d.date)}">${fundSummaryHtml(d.date, groupsFromFund(d.accounts), null, null, true)}</div>
-        <div class="ld-kpis">
-          <div class="ld-kpi"><div class="l">현금성 자산 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)}</div></div>
-          <div class="ld-kpi"><div class="l">전일 대비</div><div class="v ${chg >= 0 ? 'pos' : 'neg'}">${fmtSigned(chg)}</div><div class="s">${esc(d.date)} (${dow(d.date)})</div></div>
-          <div class="ld-kpi"><div class="l">당일 입금</div><div class="v">${fmt(t.in)}</div><div class="s">계좌 간 이체 제외</div></div>
-          <div class="ld-kpi"><div class="l">당일 출금</div><div class="v">${fmt(t.out)}</div><div class="s">계좌 간 이체 제외</div></div>
-          <div class="ld-kpi"><div class="l">이번 달 입금</div><div class="v">${fmt(t.month_in)}</div><div class="s">월초 잔액 ${fmt(t.month_open)}</div></div>
-          <div class="ld-kpi"><div class="l">이번 달 출금</div><div class="v">${fmt(t.month_out)}</div><div class="s">순증감 ${fmtSigned(t.month_in - t.month_out)}</div></div>
+        <div class="ld-kp6">
+          <div class="ld3 c-blue"><div class="l"><span class="ic">▣</span>자금 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)} · 받을어음·미수금 제외</div></div>
+          <div class="ld3 ${chg >= 0 ? 'c-teal' : 'c-rose'}"><div class="l"><span class="ic">${chg >= 0 ? '▲' : '▼'}</span>전일 대비</div><div class="v">${fmtSigned(chg)}</div><div class="s">${esc(d.date)} (${dow(d.date)})</div></div>
+          <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>당일 입금</div><div class="v">${fmt(t.in)}</div><div class="s">계좌 간 이체 제외</div></div>
+          <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>당일 출금</div><div class="v">${fmt(t.out)}</div><div class="s">계좌 간 이체 제외</div></div>
+          <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>이번 달 입금</div><div class="v">${fmt(t.month_in)}</div><div class="s">월초 잔액 ${fmt(t.month_open)}</div></div>
+          <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>이번 달 출금</div><div class="v">${fmt(t.month_out)}</div><div class="s">순증감 ${fmtSigned(t.month_in - t.month_out)}</div></div>
         </div>
-        <div class="panel">
-          <div class="panel-header"><h2 style="font-size:15px">계좌별 잔액</h2></div>
+        <div class="panel ld-p3d" style="margin-top:26px">
+          <div class="panel-header"><h2 style="font-size:15px"><span class="ld-chip">계좌별</span> 잔액</h2></div>
           <div class="table-wrap"><table class="table">
             <thead><tr><th>계좌(거래처)</th><th class="num">전일 잔액</th><th class="num">입금</th><th class="num">출금</th><th class="num">잔액</th></tr></thead>
             <tbody id="ldFundBody">${fundAcctRowsHtml(d.accounts)}
-            <tr><td><b>합계</b></td><td class="num"><b>${fmt(t.prev_balance)}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.in, 0))}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.out, 0))}</b></td><td class="num"><b>${fmt(t.balance)}</b></td></tr>
+            <tr><td><b>합계</b> <span class="ld-note">(받을어음·미수금 제외)</span></td><td class="num"><b>${fmt(t.prev_balance)}</b></td><td class="num"><b>${fmt(d.accounts.filter(a => !isClaimName(a.account)).reduce((s, a) => s + a.in, 0))}</b></td><td class="num"><b>${fmt(d.accounts.filter(a => !isClaimName(a.account)).reduce((s, a) => s + a.out, 0))}</b></td><td class="num"><b>${fmt(t.balance)}</b></td></tr>
             </tbody></table></div>
           <p class="ld-note" style="margin-top:8px">계좌별 입금·출금에는 계좌 간 이체가 포함됩니다. 위 요약 숫자에서는 이체를 뺀 실제 입출금만 보여 줍니다.</p>
         </div>
-        <div class="panel">
+        <div class="panel ld-p3d">
           <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이</h2></div>
           <div class="ld-chart"><canvas id="ldTrend"></canvas></div>
         </div>`;
@@ -334,6 +366,7 @@
   }
 
   // 계정(그룹) → 계좌(거래처) 단위로 전일잔액·증가·감소·잔액 집계
+const isClaimName = n => /미수|받을어음/.test(n || '');
   function dailySummary(d) {
     const first = d.days[0], last = d.days[d.days.length - 1];
     const keys = d.accounts.map(a => {
@@ -348,7 +381,7 @@
       g.prev += x.prev; g.inn += x.inn; g.out += x.out; g.bal += x.bal; g.rows.push(x);
     });
     groups.sort((a, b) => a.code.localeCompare(b.code));
-    const tot = groups.reduce((t, g) => ({ prev: t.prev + g.prev, inn: t.inn + g.inn, out: t.out + g.out, bal: t.bal + g.bal }), { prev: 0, inn: 0, out: 0, bal: 0 });
+    const tot = groups.filter(g => !isClaimName(g.name)).reduce((t, g) => ({ prev: t.prev + g.prev, inn: t.inn + g.inn, out: t.out + g.out, bal: t.bal + g.bal }), { prev: 0, inn: 0, out: 0, bal: 0 });
     return { groups, tot, flowIn: d.days.reduce((s, x) => s + x.in, 0), flowOut: d.days.reduce((s, x) => s + x.out, 0), transfer: d.days.reduce((s, x) => s + x.transfer, 0), prev: first.prev_balance, bal: last.balance };
   }
 
@@ -474,7 +507,7 @@
     const row = (cls, attrs, label, o, bold) => `<tr class="ld-click ${cls}" ${attrs}><td class="ld-t" title="${label}" style="${bold ? 'font-weight:700;' : 'padding-left:22px;'}">${label}</td><td class="num">${fmt(o.prev)}</td><td class="num">${o.inn ? fmt(o.inn) : ''}</td><td class="num">${o.out ? fmt(o.out) : ''}</td><td class="num"><b>${fmt(o.bal)}</b></td></tr>`;
     const left = S.groups.map(g => {
       const gsel = sel && sel.code === g.code && sel.partner === undefined && sel.branch === undefined && sel.cur === undefined;
-      let h = row('ld-grp' + (gsel ? ' ld-sel' : ''), `data-code="${esc(g.code)}"`, esc(g.name), g, true);
+      let h = row('ld-grp' + (gsel ? ' ld-sel' : ''), `data-code="${esc(g.code)}"`, esc(g.name) + (isClaimName(g.name) ? ' (합계 제외)' : ''), g, true);
       if (isBranchAcct(g)) {
         DY.branch.branches.forEach(b => { const rs = sel && sel.code === g.code && sel.branch === b.name;
           h += row(rs ? 'ld-sel' : '', `data-code="${esc(g.code)}" data-branch="${esc(b.name)}"`, esc(b.name), { prev: b.prev, inn: b.in, out: b.out, bal: b.bal }, false); });
@@ -509,7 +542,7 @@
         <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">계정·계좌별 증감 <span class="ld-note">(누르면 오른쪽에 내역)</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr><th>계정 / 계좌</th><th class="num">${multi ? '기초잔액' : '전일잔액'}</th><th class="num">증가</th><th class="num">감소</th><th class="num">잔액</th></tr></thead>
           <tbody id="ldDLeft">${left}</tbody>
-          <tfoot><tr><td><b>합 계</b></td><td class="num"><b>${fmt(S.tot.prev)}</b></td><td class="num"><b>${fmt(S.tot.inn)}</b></td><td class="num"><b>${fmt(S.tot.out)}</b></td><td class="num"><b>${fmt(S.tot.bal)}</b></td></tr></tfoot></table></div>
+          <tfoot><tr><td><b>합 계</b> <span class="ld-note">(받을어음·미수금 제외)</span></td><td class="num"><b>${fmt(S.tot.prev)}</b></td><td class="num"><b>${fmt(S.tot.inn)}</b></td><td class="num"><b>${fmt(S.tot.out)}</b></td><td class="num"><b>${fmt(S.tot.bal)}</b></td></tr></tfoot></table></div>
         </div>
         <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">입출금 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
@@ -556,7 +589,7 @@
     const n = v => fmt(v), sg = v => fmtSigned(v);
     let trs = '';
     S.groups.forEach(g => {
-      trs += `<tr class="g"><td>${esc(g.name)}</td><td class="n">${n(g.prev)}</td><td class="n">${g.inn ? n(g.inn) : ''}</td><td class="n">${g.out ? n(g.out) : ''}</td><td class="n">${n(g.bal)}</td></tr>`;
+      trs += `<tr class="g"><td>${esc(g.name)}${isClaimName(g.name) ? ' (합계 제외)' : ''}</td><td class="n">${n(g.prev)}</td><td class="n">${g.inn ? n(g.inn) : ''}</td><td class="n">${g.out ? n(g.out) : ''}</td><td class="n">${n(g.bal)}</td></tr>`;
       const sub = (label, o) => { trs += `<tr class="i"><td>${esc(label)}</td><td class="n">${n(o.prev)}</td><td class="n">${o.inn ? n(o.inn) : ''}</td><td class="n">${o.out ? n(o.out) : ''}</td><td class="n">${n(o.bal)}</td></tr>`; };
       if (isBranchAcct(g)) DY.branch.branches.forEach(b => sub(b.name, { prev: b.prev, inn: b.in, out: b.out, bal: b.bal }));
       else if (isFxAcct(g)) fxRows().forEach(r => sub(r.currency === '?' ? '통화 미표기' : `${r.currency} ${fxFmt(r.bal_fx)} @${r.bal_fx ? rateFmt(r.bal_krw / r.bal_fx) : '-'}`, { prev: r.prev_krw, inn: r.in_krw, out: r.out_krw, bal: r.bal_krw }));
@@ -578,7 +611,7 @@
     area = document.createElement('div'); area.id = 'ldPrintArea';
     area.innerHTML = `<h1>자금일보</h1><div class="rp-sub">㈜창현 · 기준 ${esc(per)} · 단위: 원</div>
       <div class="rp-sum"><span>${multi ? '기초' : '전일'}잔액 <b>${n(S.prev)}</b></span><span>입금 <b>+${n(S.flowIn)}</b></span><span>출금 <b>−${n(S.flowOut)}</b></span><span>잔액 <b>${n(S.bal)}</b></span><span>증감 <b>${sg(S.bal - S.prev)}</b></span>${S.transfer ? `<span>(계좌 간 이체 ${n(S.transfer)} 제외)</span>` : ''}</div>
-      <div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody><tfoot><tr><td>합 계</td><td class="n">${n(S.tot.prev)}</td><td class="n">${n(S.tot.inn)}</td><td class="n">${n(S.tot.out)}</td><td class="n">${n(S.tot.bal)}</td></tr></tfoot></table></div>
+      <div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody><tfoot><tr><td>합 계 (받을어음·미수금 제외)</td><td class="n">${n(S.tot.prev)}</td><td class="n">${n(S.tot.inn)}</td><td class="n">${n(S.tot.out)}</td><td class="n">${n(S.tot.bal)}</td></tr></tfoot></table></div>
       <div class="rp-grid"><div>${top('debit', '입금')}</div><div>${top('credit', '출금')}</div></div>
       ${fxHtml}
       <div class="rp-foot">작성일시 ${new Date().toLocaleString('ko-KR')} · 전표(더존 iCUBE) 기준 · 외화 환차익(손)은 입력한 마감환율 기준 미실현 평가손익입니다.</div>`;
