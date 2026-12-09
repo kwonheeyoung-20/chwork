@@ -8,6 +8,7 @@ import io
 import cgi
 import base64
 import sys
+import re
 import datetime
 import urllib.request
 import http.client
@@ -136,7 +137,7 @@ def _cors_headers():
     return {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Headers": "Content-Type, X-HR-Password",
         "Content-Type": "application/json",
     }
 
@@ -184,6 +185,478 @@ def _save_remarks_map(remarks_list):
         )
 
 
+HR_PASSWORD = os.environ.get("HR_PASSWORD", "")
+
+# ───────────────────────── 자금현황(전표) 기능 ─────────────────────────
+# 분석및보고 화면의 /api/ledger 요청이 이 파일로 들어온다(vercel.json의 resource=ledger 라우트).
+# Vercel 무료 플랜의 함수 12개 제한 때문에 별도 .py 파일을 만들지 않고 이 파일에 합쳐 둠.
+MAX_DAILY_DAYS = 93
+CASH_NAME_HINTS = ("현금", "보통예금", "당좌예금", "별단예금", "외화예금", "제예금")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+class BadRequest(Exception):
+    pass
+
+
+class NotConfigured(Exception):
+    pass
+
+
+# 더존 API 연동 준비 상태. fetch_douzone_vouchers를 구현하고 필요한 환경변수를 넣은 뒤 True로 바꾼다.
+API_READY = False
+
+
+def rpc(name, params):
+    return rest_request("POST", f"rpc/{name}", body=params) or []
+
+
+def check_password(candidate):
+    return bool(HR_PASSWORD) and candidate == HR_PASSWORD
+
+
+# ───────────────────────── 유틸 ─────────────────────────
+def num(v):
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def parse_date(s, name="date"):
+    if not s or not DATE_RE.match(s):
+        raise BadRequest(f"{name} 형식이 올바르지 않습니다(YYYY-MM-DD).")
+    try:
+        return datetime.date.fromisoformat(s)
+    except ValueError:
+        raise BadRequest(f"{name} 값이 올바르지 않습니다.")
+
+
+def guess_type(code, name):
+    """계정 분류 초기 추정(설정 화면에서 수정 가능)."""
+    name = name or ""
+    first = (code or "0")[:1]
+    if first == "1":
+        t = "asset"
+    elif first == "2":
+        t = "liability"
+    elif first == "3":
+        t = "equity"
+    elif first == "4":
+        t = "revenue"
+    else:
+        t = "expense"
+    if t == "expense" and (name.endswith("수익") or name.endswith("이익")) and "손실" not in name:
+        t = "revenue"
+    return t
+
+
+def guess_cash(code, name):
+    name = name or ""
+    return (code or "")[:1] == "1" and any(h in name for h in CASH_NAME_HINTS)
+
+
+def seed_accounts(rows):
+    """새 계정코드를 계정 분류표에 추가(이미 있으면 건드리지 않음)."""
+    seen = {}
+    for r in rows:
+        code = r.get("account_code")
+        if code and code not in seen:
+            seen[code] = r.get("account_name") or ""
+    if not seen:
+        return
+    payload = [
+        {
+            "account_code": c,
+            "account_name": n,
+            "acct_type": guess_type(c, n),
+            "is_cash": guess_cash(c, n),
+        }
+        for c, n in seen.items()
+    ]
+    rest_request(
+        "POST", "ledger_accounts?on_conflict=account_code", body=payload,
+        prefer="resolution=ignore-duplicates,return=minimal",
+    )
+
+
+def clean_voucher_row(r, idx):
+    d = str(r.get("voucher_date") or "")[:10]
+    if not DATE_RE.match(d):
+        raise BadRequest(f"{idx + 1}번째 행: 일자 형식 오류({d!r})")
+    code = str(r.get("account_code") or "").strip()
+    if not code:
+        raise BadRequest(f"{idx + 1}번째 행: 계정코드가 비어 있습니다.")
+
+    def s(key, limit=200):
+        v = r.get(key)
+        v = "" if v is None else str(v).strip()
+        return v[:limit] or None
+
+    debit, credit = num(r.get("debit")), num(r.get("credit"))
+    if debit < 0 or credit < 0:
+        # 음수 입력은 반대편으로 옮겨 항상 양수로 저장
+        debit, credit = (debit if debit > 0 else -credit if credit < 0 else 0), (credit if credit > 0 else -debit if debit < 0 else 0)
+    try:
+        line_no = int(r.get("line_no") or 1)
+    except (TypeError, ValueError):
+        line_no = 1
+    return {
+        "voucher_date": d,
+        "voucher_no": (s("voucher_no", 40) or ""),
+        "line_no": line_no,
+        "account_code": code[:40],
+        "account_name": s("account_name"),
+        "debit": round(debit, 2),
+        "credit": round(credit, 2),
+        "partner_code": s("partner_code", 60),
+        "partner_name": s("partner_name"),
+        "dept_code": s("dept_code", 60),
+        "dept_name": s("dept_name"),
+        "summary": s("summary", 500),
+    }
+
+
+def fetch_douzone_vouchers(date_from, date_to):
+    """더존 API에서 date_from~date_to 전표를 가져온다. (API 안내서를 받은 뒤 구현)
+
+    반환: 분개 한 줄당 dict 리스트. 키는 엑셀 업로드와 동일하다.
+      voucher_date('YYYY-MM-DD'), voucher_no, line_no, account_code, account_name,
+      debit, credit, partner_code, partner_name, dept_code, dept_name, summary
+    인증키 등은 코드에 쓰지 말고 Vercel 환경변수(os.environ)에서 읽는다. (저장소가 공개)
+    """
+    raise NotConfigured("더존 API 연동이 아직 설정되지 않았습니다. API 안내서 확인 후 연결할 예정입니다.")
+
+
+# ───────────────────────── 조회 ─────────────────────────
+def balances_asof(day, cash_only=True):
+    """day 마감 시점의 계정별 잔액 {code: (name, ending)}"""
+    rows = rpc("ledger_trial_balance", {"p_to": day.isoformat(), "p_cash_only": cash_only})
+    return {r["account_code"]: (r.get("account_name") or r["account_code"], num(r["ending"])) for r in rows}
+
+
+def action_status():
+    uploads = rest_request(
+        "GET", "ledger_uploads?select=*&order=created_at.desc&limit=30"
+    ) or []
+    opening = rest_request(
+        "GET", "ledger_opening?select=as_of_date&order=as_of_date.desc&limit=1"
+    ) or []
+    last_v = rest_request(
+        "GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.desc&limit=1"
+    ) or []
+    first_v = rest_request(
+        "GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.asc&limit=1"
+    ) or []
+    accts = rest_request("GET", "ledger_accounts?select=account_code,is_cash") or []
+    return {
+        "ok": True,
+        "uploads": uploads,
+        "opening_as_of": opening[0]["as_of_date"] if opening else None,
+        "voucher_first": first_v[0]["voucher_date"] if first_v else None,
+        "voucher_last": last_v[0]["voucher_date"] if last_v else None,
+        "account_count": len(accts),
+        "cash_account_count": sum(1 for a in accts if a.get("is_cash")),
+        "api_ready": API_READY,
+    }
+
+
+def build_daily(date_from, date_to):
+    """기간 내 일별 자금 흐름. 반환: (accounts, days)"""
+    start_bal = balances_asof(date_from - datetime.timedelta(days=1))
+    # Supabase는 한 번에 1000행까지만 돌려주므로 31일씩 나눠서 조회
+    daily = []
+    cur = date_from
+    while cur <= date_to:
+        end = min(cur + datetime.timedelta(days=30), date_to)
+        daily += rpc("ledger_cash_daily", {"p_from": cur.isoformat(), "p_to": end.isoformat()})
+        cur = end + datetime.timedelta(days=1)
+    transfers = {r["d"]: num(r["amount"]) for r in rpc(
+        "ledger_cash_transfers", {"p_from": date_from.isoformat(), "p_to": date_to.isoformat()})}
+
+    names = {c: n for c, (n, _) in start_bal.items()}
+    by_day = {}
+    for r in daily:
+        names.setdefault(r["account_code"], r.get("account_name") or r["account_code"])
+        by_day.setdefault(r["d"], {})[r["account_code"]] = (num(r["debit"]), num(r["credit"]))
+    codes = sorted(names)
+    running = {c: start_bal.get(c, ("", 0.0))[1] for c in codes}
+
+    days = []
+    d = date_from
+    while d <= date_to:
+        key = d.isoformat()
+        prev_total = sum(running.values())
+        gross_in = gross_out = 0.0
+        per = {}
+        for c in codes:
+            dr, cr = by_day.get(key, {}).get(c, (0.0, 0.0))
+            running[c] += dr - cr
+            gross_in += dr
+            gross_out += cr
+            per[c] = {"in": dr, "out": cr, "balance": running[c]}
+        tr = transfers.get(key, 0.0)
+        days.append({
+            "date": key,
+            "prev_balance": prev_total,
+            "in": gross_in - tr,
+            "out": gross_out - tr,
+            "transfer": tr,
+            "balance": sum(running.values()),
+            "accounts": per,
+            "has_activity": key in by_day,
+        })
+        d += datetime.timedelta(days=1)
+    accounts = [{"code": c, "name": names[c]} for c in codes]
+    return accounts, days
+
+
+def action_fund(qs):
+    day = parse_date(qs.get("date", [""])[0] or datetime.date.today().isoformat())
+    month_start = day.replace(day=1)
+    accounts, days = build_daily(month_start, day)
+    if not days:
+        raise BadRequest("조회 기간이 올바르지 않습니다.")
+    today = days[-1]
+    prev_balance = today["prev_balance"]
+    acct_rows = []
+    for a in accounts:
+        t = today["accounts"][a["code"]]
+        prev = t["balance"] - t["in"] + t["out"]
+        acct_rows.append({
+            "code": a["code"], "name": a["name"], "prev_balance": prev,
+            "in": t["in"], "out": t["out"], "balance": t["balance"],
+        })
+    month_in = sum(x["in"] for x in days)
+    month_out = sum(x["out"] for x in days)
+    month_open = days[0]["prev_balance"]
+
+    # 최근 90일 추이(합계 잔액)
+    trend_from = day - datetime.timedelta(days=89)
+    start_total = sum(v for _, v in balances_asof(trend_from - datetime.timedelta(days=1)).values())
+    tot = rpc("ledger_cash_daily_total", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()})
+    trs = {r["d"]: num(r["amount"]) for r in rpc(
+        "ledger_cash_transfers", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()})}
+    tmap = {r["d"]: (num(r["debit"]), num(r["credit"])) for r in tot}
+    trend = []
+    bal = start_total
+    d = trend_from
+    while d <= day:
+        k = d.isoformat()
+        dr, cr = tmap.get(k, (0.0, 0.0))
+        bal += dr - cr
+        t = trs.get(k, 0.0)
+        trend.append({"date": k, "in": dr - t, "out": cr - t, "balance": bal})
+        d += datetime.timedelta(days=1)
+
+    return {
+        "ok": True,
+        "date": day.isoformat(),
+        "total": {
+            "balance": today["balance"], "prev_balance": prev_balance,
+            "change": today["balance"] - prev_balance,
+            "in": today["in"], "out": today["out"],
+            "month_in": month_in, "month_out": month_out, "month_open": month_open,
+        },
+        "accounts": acct_rows,
+        "trend": trend,
+        "cash_account_count": len(accounts),
+    }
+
+
+def action_daily(qs):
+    date_to = parse_date(qs.get("to", [""])[0], "to")
+    date_from = parse_date(qs.get("from", [""])[0], "from")
+    if date_from > date_to:
+        raise BadRequest("시작일이 종료일보다 늦습니다.")
+    if (date_to - date_from).days + 1 > MAX_DAILY_DAYS:
+        raise BadRequest(f"자금일보는 한 번에 최대 {MAX_DAILY_DAYS}일까지 조회할 수 있습니다.")
+    accounts, days = build_daily(date_from, date_to)
+    return {"ok": True, "accounts": accounts, "days": days}
+
+
+def action_lines(qs):
+    date_to = parse_date(qs.get("to", [""])[0], "to")
+    date_from = parse_date(qs.get("from", [""])[0], "from")
+    rows = rpc("ledger_cash_lines", {
+        "p_from": date_from.isoformat(), "p_to": date_to.isoformat(), "p_limit": 1000})
+    return {"ok": True, "lines": rows, "truncated": len(rows) >= 1000}
+
+
+def action_tb(qs):
+    day = parse_date(qs.get("to", [""])[0], "to")
+    rows = rpc("ledger_trial_balance", {"p_to": day.isoformat(), "p_cash_only": False})
+    return {"ok": True, "to": day.isoformat(), "rows": rows, "truncated": len(rows) >= 1000}
+
+
+def action_accounts():
+    rows = rest_request("GET", "ledger_accounts?select=*&order=account_code.asc&limit=1000") or []
+    return {"ok": True, "accounts": rows}
+
+
+# ───────────────────────── 쓰기 ─────────────────────────
+def post_upload_start(body):
+    name = str(body.get("file_name") or "")[:200]
+    rows = rest_request(
+        "POST", "ledger_uploads",
+        body={"kind": "voucher", "file_name": name, "status": "pending"},
+        prefer="return=representation",
+    )
+    return {"ok": True, "upload_id": rows[0]["id"]}
+
+
+def post_upload_chunk(body):
+    upload_id = body.get("upload_id")
+    rows = body.get("rows")
+    if not upload_id or not isinstance(rows, list) or not rows:
+        raise BadRequest("upload_id와 rows가 필요합니다.")
+    if len(rows) > 3000:
+        raise BadRequest("한 번에 3000행까지만 보낼 수 있습니다.")
+    cleaned = [clean_voucher_row(r, i) for i, r in enumerate(rows)]
+    for c in cleaned:
+        c["upload_id"] = upload_id
+        c["committed"] = False
+    rest_request("POST", "ledger_vouchers", body=cleaned, prefer="return=minimal")
+    seed_accounts(cleaned)
+    return {"ok": True, "inserted": len(cleaned)}
+
+
+def post_api_import(body):
+    """API로 가져온 전표를 엑셀 업로드와 같은 '미확정' 상태로 저장한다. 확정은 upload_commit."""
+    date_from = parse_date(str(body.get("date_from") or ""), "시작일")
+    date_to = parse_date(str(body.get("date_to") or ""), "종료일")
+    if date_from > date_to:
+        raise BadRequest("시작일이 종료일보다 늦습니다.")
+    if (date_to - date_from).days > 366:
+        raise BadRequest("한 번에 최대 1년까지 가져올 수 있습니다.")
+    rows = fetch_douzone_vouchers(date_from, date_to)
+    if not rows:
+        raise BadRequest("해당 기간에 가져온 전표가 없습니다.")
+    cleaned = [clean_voucher_row(r, i) for i, r in enumerate(rows)]
+    up = rest_request(
+        "POST", "ledger_uploads",
+        body={"kind": "voucher", "source": "api", "status": "pending",
+              "file_name": f"더존API {date_from.isoformat()}~{date_to.isoformat()}"},
+        prefer="return=representation",
+    )
+    upload_id = up[0]["id"]
+    try:
+        for c in cleaned:
+            c["upload_id"] = upload_id
+            c["committed"] = False
+        for i in range(0, len(cleaned), 1500):
+            rest_request("POST", "ledger_vouchers", body=cleaned[i:i + 1500], prefer="return=minimal")
+        seed_accounts(cleaned)
+    except Exception:
+        rest_request("DELETE", f"ledger_uploads?id=eq.{upload_id}", prefer="return=minimal")
+        raise
+    debit = sum(c["debit"] for c in cleaned)
+    credit = sum(c["credit"] for c in cleaned)
+    per = {}
+    for c in cleaned:
+        k = (c["voucher_date"], c["voucher_no"])
+        per[k] = per.get(k, 0.0) + c["debit"] - c["credit"]
+    dates = [c["voucher_date"] for c in cleaned]
+    return {
+        "ok": True, "upload_id": upload_id,
+        "stats": {
+            "count": len(cleaned), "debit": debit, "credit": credit,
+            "date_from": min(dates), "date_to": max(dates),
+            "unbalanced": sum(1 for v in per.values() if abs(v) >= 1),
+        },
+    }
+
+
+def post_upload_commit(body):
+    upload_id = body.get("upload_id")
+    if not upload_id:
+        raise BadRequest("upload_id가 필요합니다.")
+    result = rest_request("POST", "rpc/ledger_commit_upload", body={"p_upload_id": upload_id})
+    return {"ok": True, "result": result}
+
+
+def post_upload_cancel(body):
+    upload_id = body.get("upload_id")
+    if not upload_id:
+        raise BadRequest("upload_id가 필요합니다.")
+    rest_request(
+        "DELETE", f"ledger_uploads?id=eq.{urllib.parse.quote(str(upload_id))}&status=eq.pending",
+        prefer="return=minimal",
+    )
+    return {"ok": True}
+
+
+def post_opening_replace(body):
+    as_of = parse_date(str(body.get("as_of_date") or ""), "기준일")
+    rows = body.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise BadRequest("기초잔액 행이 없습니다.")
+    merged = {}
+    for i, r in enumerate(rows):
+        code = str(r.get("account_code") or "").strip()
+        if not code:
+            raise BadRequest(f"{i + 1}번째 행: 계정코드가 비어 있습니다.")
+        m = merged.setdefault(code, {"account_code": code[:40], "account_name": None, "balance": 0.0})
+        m["balance"] += num(r.get("balance"))
+        if r.get("account_name"):
+            m["account_name"] = str(r["account_name"]).strip()[:200]
+    up = rest_request(
+        "POST", "ledger_uploads",
+        body={"kind": "opening", "file_name": str(body.get("file_name") or "")[:200],
+              "status": "committed", "date_from": as_of.isoformat(), "date_to": as_of.isoformat(),
+              "row_count": len(merged)},
+        prefer="return=representation",
+    )
+    uid = up[0]["id"]
+    rest_request("DELETE", f"ledger_opening?as_of_date=eq.{as_of.isoformat()}", prefer="return=minimal")
+    payload = []
+    for m in merged.values():
+        m["balance"] = round(m["balance"], 2)
+        m["as_of_date"] = as_of.isoformat()
+        m["upload_id"] = uid
+        payload.append(m)
+    rest_request("POST", "ledger_opening", body=payload, prefer="return=minimal")
+    seed_accounts(payload)
+    return {"ok": True, "rows": len(payload), "as_of_date": as_of.isoformat()}
+
+
+def post_accounts_save(body):
+    accounts = body.get("accounts")
+    if not isinstance(accounts, list) or not accounts:
+        raise BadRequest("저장할 계정이 없습니다.")
+    types = {"asset", "liability", "equity", "revenue", "expense"}
+    payload = []
+    for a in accounts:
+        code = str(a.get("account_code") or "").strip()
+        if not code:
+            continue
+        t = a.get("acct_type")
+        if t not in types:
+            raise BadRequest(f"계정 {code}: 분류 값이 올바르지 않습니다.")
+        payload.append({
+            "account_code": code,
+            "account_name": str(a.get("account_name") or "")[:200],
+            "acct_type": t,
+            "is_cash": bool(a.get("is_cash")),
+        })
+    rest_request(
+        "POST", "ledger_accounts?on_conflict=account_code", body=payload,
+        prefer="resolution=merge-duplicates,return=minimal",
+    )
+    return {"ok": True, "saved": len(payload)}
+
+
+POST_ACTIONS = {
+    "upload_start": post_upload_start,
+    "upload_chunk": post_upload_chunk,
+    "upload_commit": post_upload_commit,
+    "upload_cancel": post_upload_cancel,
+    "api_import": post_api_import,
+    "opening_replace": post_opening_replace,
+    "accounts_save": post_accounts_save,
+}
+
+
 class handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
@@ -193,8 +666,11 @@ class handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        _q = parse_qs(urlparse(self.path).query)
+        if _q.get("resource", [""])[0] == "ledger":
+            return self._ledger_get(_q)
         try:
-            qs = parse_qs(urlparse(self.path).query)
+            qs = _q
 
             if qs.get("list", ["0"])[0] == "1":
                 rows = rest_request(
@@ -239,6 +715,8 @@ class handler(BaseHTTPRequestHandler):
             return self._json(500, {"ok": False, "message": str(exc)})
 
     def do_POST(self):
+        if parse_qs(urlparse(self.path).query).get("resource", [""])[0] == "ledger":
+            return self._ledger_post()
         content_type = self.headers.get("Content-Type", "")
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length)
@@ -407,6 +885,62 @@ class handler(BaseHTTPRequestHandler):
         if save_warning:
             result["save_warning"] = save_warning
         self._json(200, result)
+
+    # ── 자금현황(전표): /api/ledger ──
+    def _ledger_authorized(self):
+        return check_password(self.headers.get("X-HR-Password", ""))
+
+    def _ledger_fail(self, exc):
+        if isinstance(exc, BadRequest):
+            return self._json(400, {"ok": False, "message": str(exc)})
+        if isinstance(exc, NotConfigured):
+            return self._json(501, {"ok": False, "message": str(exc)})
+        if isinstance(exc, SupabaseError):
+            msg = exc.body
+            if "source" in str(msg) and "ledger_uploads" in str(msg):
+                msg = "DB에 128_ledger_upload_source.sql을 먼저 실행해 주세요."
+            elif "ledger_" in str(msg) and ("does not exist" in str(msg) or "Could not find" in str(msg)):
+                msg = "DB 테이블이 아직 없습니다. 127_ledger_core.sql을 Supabase에서 먼저 실행해 주세요."
+            return self._json(502, {"ok": False, "message": f"supabase_error: {msg}"})
+        return self._json(500, {"ok": False, "message": str(exc)})
+
+    def _ledger_get(self, qs):
+        try:
+            if not self._ledger_authorized():
+                return self._json(401, {"ok": False, "message": "인증이 필요합니다."})
+            action = qs.get("action", [""])[0]
+            if action == "status":
+                return self._json(200, action_status())
+            if action == "fund":
+                return self._json(200, action_fund(qs))
+            if action == "daily":
+                return self._json(200, action_daily(qs))
+            if action == "lines":
+                return self._json(200, action_lines(qs))
+            if action == "tb":
+                return self._json(200, action_tb(qs))
+            if action == "accounts":
+                return self._json(200, action_accounts())
+            return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
+        except Exception as exc:
+            return self._ledger_fail(exc)
+
+    def _ledger_post(self):
+        try:
+            if not self._ledger_authorized():
+                return self._json(401, {"ok": False, "message": "인증이 필요합니다."})
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length) if length else b""
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+            except ValueError:
+                raise BadRequest("JSON 형식이 올바르지 않습니다.")
+            fn = POST_ACTIONS.get(body.get("action"))
+            if not fn:
+                raise BadRequest("알 수 없는 action입니다.")
+            return self._json(200, fn(body))
+        except Exception as exc:
+            return self._ledger_fail(exc)
 
     def _json(self, status, data):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
