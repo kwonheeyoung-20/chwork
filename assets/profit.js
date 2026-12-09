@@ -601,6 +601,7 @@ async function loadMonthlyClosingList() {
           ${r.updated_at ? new Date(r.updated_at).toLocaleString('ko-KR') : ''}
         </span>
         <button class="secondary" style="font-size:11px; padding:3px 10px;" onclick="openMonthlyClosingReport('${r.period_key}')">열기</button>
+        <button class="secondary" style="font-size:11px; padding:3px 10px;" onclick="printSavedMonthlyClosing('${r.period_key}')">🖨 보고서 인쇄</button>
       </div>
     `).join('');
   } catch (e) {
@@ -617,6 +618,25 @@ async function openMonthlyClosingReport(periodKey) {
     window.open(data.url, '_blank');
   } catch (e) {
     alert('열기 실패: ' + e.message);
+  }
+}
+
+/* ── 확정본 보고서 인쇄: 확정할 때 함께 저장해 둔 인쇄용 요약을 불러와 인쇄 ── */
+async function printSavedMonthlyClosing(periodKey) {
+  try {
+    const apiBase = getApiBase();
+    const res = await fetch(apiBase + '/api/monthly_closing?summary=1&period_key=' + encodeURIComponent(periodKey));
+    const data = await res.json();
+    if (!data.ok) { alert('오류: ' + data.message); return; }
+    if (!data.summary || !data.summary.full_summary) {
+      alert('이 확정본에는 보고서 인쇄 자료가 저장돼 있지 않습니다.\n(인쇄 자료 저장 기능이 생기기 전에 확정한 달입니다.)\n같은 달을 한 번 더 확정하면 저장됩니다.');
+      return;
+    }
+    mcFullSummaryCache = data.summary.full_summary;
+    mcDatesCache = { base_date: data.summary.base_date || data.base_date, prepared_date: data.summary.prepared_date || data.prepared_date };
+    printMonthlyClosingReport();
+  } catch (e) {
+    alert('인쇄 자료를 불러오지 못했습니다: ' + e.message);
   }
 }
 

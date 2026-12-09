@@ -84,6 +84,11 @@
     #section-ledger .c-teal{--bd:#59c2b0;--hi:#effcf9;--mid:#c3f0e7;--lo:#92e0d1;--edge:rgba(10,140,120,.3);--sh:rgba(10,150,130,.6);--bar:#0b8f7b;--bar2:#2fc2ab;--tx:#05453b}
     #section-ledger .c-rose{--bd:#e48fb3;--hi:#fff1f6;--mid:#fbcfe0;--lo:#f4a8c8;--edge:rgba(200,50,110,.3);--sh:rgba(205,50,115,.6);--bar:#c92a6d;--bar2:#ea6a9f;--tx:#6a1236}
     #section-ledger .ld-kp6{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:30px}
+    #section-ledger tr.ld-sub td{font-weight:700;border-top:1px solid var(--border);cursor:default}
+    #section-ledger tr.ld-sub-cash td{background:#eef2f9}
+    #section-ledger tr.ld-sub-fund td{background:#dbe8fb;color:#12408a;border-top:2px solid #9bbcee;border-bottom:2px solid #9bbcee}
+    #section-ledger tr.ld-sub-claim td{background:#fdf0dc;color:#8a4b08}
+    #section-ledger .ld-dense .table tfoot tr.ld-total td{background:#1f2a44;color:#fff;font-size:13.5px}
     #section-ledger .ld-p3d{border-radius:16px;border:1px solid #dbe2ee;box-shadow:inset 0 2px 0 #fff,0 2px 3px rgba(15,23,42,.1),0 18px 32px -14px rgba(15,23,42,.4)}
     #section-ledger .ld-p3d th{background:linear-gradient(180deg,#ece9ff,#d9d3fa)!important;color:#2d2278!important;font-weight:700}
     #section-ledger .ld-chip{font-size:11.5px;padding:4px 11px;border-radius:999px;background:linear-gradient(180deg,#8672ee,#5a43c4);color:#fff;box-shadow:0 3px 7px rgba(90,67,196,.55),inset 0 1px 0 rgba(255,255,255,.4);font-weight:600}
@@ -381,8 +386,14 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
       g.prev += x.prev; g.inn += x.inn; g.out += x.out; g.bal += x.bal; g.rows.push(x);
     });
     groups.sort((a, b) => a.code.localeCompare(b.code));
-    const tot = groups.filter(g => !isClaimName(g.name)).reduce((t, g) => ({ prev: t.prev + g.prev, inn: t.inn + g.inn, out: t.out + g.out, bal: t.bal + g.bal }), { prev: 0, inn: 0, out: 0, bal: 0 });
-    return { groups, tot, flowIn: d.days.reduce((s, x) => s + x.in, 0), flowOut: d.days.reduce((s, x) => s + x.out, 0), transfer: d.days.reduce((s, x) => s + x.transfer, 0), prev: first.prev_balance, bal: last.balance };
+    const sum = arr => arr.reduce((t, g) => ({ prev: t.prev + g.prev, inn: t.inn + g.inn, out: t.out + g.out, bal: t.bal + g.bal }), { prev: 0, inn: 0, out: 0, bal: 0 });
+    const kindOf = g => isClaimName(g.name) ? 'claim' : /단기금융/.test(g.name) ? 'stf' : 'cash';
+    groups.forEach(g => { g.kind = kindOf(g); });
+    const order = { cash: 0, stf: 1, claim: 2 };
+    groups.sort((a, b) => order[a.kind] - order[b.kind] || a.code.localeCompare(b.code));
+    const cash = sum(groups.filter(g => g.kind === 'cash')), fund = sum(groups.filter(g => g.kind !== 'claim')), claim = sum(groups.filter(g => g.kind === 'claim')), all = sum(groups);
+    const tot = fund;
+    return { groups, tot, cash, fund, claim, all, flowIn: d.days.reduce((s, x) => s + x.in, 0), flowOut: d.days.reduce((s, x) => s + x.out, 0), transfer: d.days.reduce((s, x) => s + x.transfer, 0), prev: first.prev_balance, bal: last.balance };
   }
 
   const fxFmt = n => (n == null || isNaN(n)) ? '-' : Number(n).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -502,12 +513,27 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     }
   }
 
+  // 계정·계좌별 증감 표의 줄 순서: 현금·예금 → (소계) → 단기금융상품 → (자금 소계) → 받을어음·미수금 → 총합계
+  function dailyLayout(S) {
+    const items = [], by = k => S.groups.filter(g => g.kind === k);
+    const c = by('cash'), t = by('stf'), r = by('claim');
+    c.forEach(g => items.push({ g }));
+    if (c.length) items.push({ sub: 'cash', label: '현금·예금 소계', o: S.cash });
+    t.forEach(g => items.push({ g }));
+    if (c.length || t.length) items.push({ sub: 'fund', label: '자금 소계', o: S.fund });
+    r.forEach(g => items.push({ g }));
+    return items;
+  }
+
   function drawDaily() {
     const S = DY.data, sel = DY.sel, multi = DY.from !== DY.to;
     const row = (cls, attrs, label, o, bold) => `<tr class="ld-click ${cls}" ${attrs}><td class="ld-t" title="${label}" style="${bold ? 'font-weight:700;' : 'padding-left:22px;'}">${label}</td><td class="num">${fmt(o.prev)}</td><td class="num">${o.inn ? fmt(o.inn) : ''}</td><td class="num">${o.out ? fmt(o.out) : ''}</td><td class="num"><b>${fmt(o.bal)}</b></td></tr>`;
-    const left = S.groups.map(g => {
+    const subRow = (kind, label, o) => `<tr class="ld-sub ld-sub-${kind}"><td>${label}</td><td class="num">${fmt(o.prev)}</td><td class="num">${o.inn ? fmt(o.inn) : ''}</td><td class="num">${o.out ? fmt(o.out) : ''}</td><td class="num">${fmt(o.bal)}</td></tr>`;
+    const left = dailyLayout(S).map(it => {
+      if (it.sub) return subRow(it.sub, it.label, it.o);
+      const g = it.g;
       const gsel = sel && sel.code === g.code && sel.partner === undefined && sel.branch === undefined && sel.cur === undefined;
-      let h = row('ld-grp' + (gsel ? ' ld-sel' : ''), `data-code="${esc(g.code)}"`, esc(g.name) + (isClaimName(g.name) ? ' (합계 제외)' : ''), g, true);
+      let h = row('ld-grp' + (gsel ? ' ld-sel' : ''), `data-code="${esc(g.code)}"`, esc(g.name), g, true);
       if (isBranchAcct(g)) {
         DY.branch.branches.forEach(b => { const rs = sel && sel.code === g.code && sel.branch === b.name;
           h += row(rs ? 'ld-sel' : '', `data-code="${esc(g.code)}" data-branch="${esc(b.name)}"`, esc(b.name), { prev: b.prev, inn: b.in, out: b.out, bal: b.bal }, false); });
@@ -534,17 +560,18 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     const selName = sel ? (sel.branch !== undefined ? sel.branch : sel.cur !== undefined ? (sel.cur === '?' ? '통화 미표기' : sel.cur) : (sel.name || (S.groups.find(g => g.code === sel.code) || {}).name)) : '전체';
     q('#ldDBody').innerHTML = `
       <div class="ld-frow" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0 22px">
-        <div class="ld3 c-navy"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.prev)}</div><div class="s">&nbsp;</div></div>
-        <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">${S.transfer ? `계좌 간 이체 ${fmt(S.transfer)} 제외` : '&nbsp;'}</div></div>
-        <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">${S.transfer ? `계좌 간 이체 ${fmt(S.transfer)} 제외` : '&nbsp;'}</div></div>
-        <div class="ld3 ${S.bal - S.prev >= 0 ? 'c-teal' : 'c-rose'}"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.bal)}</div><div class="s">증감 ${fmtSigned(S.bal - S.prev)}</div></div>
+        <div class="ld3 c-navy"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.all.prev)}</div><div class="s">자금 ${fmt(S.fund.prev)} · 어음·미수금 ${fmt(S.claim.prev)}</div></div>
+        <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">자금 기준${S.transfer ? ` · 계좌 간 이체 ${fmt(S.transfer)} 제외` : ''}</div></div>
+        <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">자금 기준${S.transfer ? ` · 계좌 간 이체 ${fmt(S.transfer)} 제외` : ''}</div></div>
+        <div class="ld3 ${S.all.bal - S.all.prev >= 0 ? 'c-teal' : 'c-rose'}"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.all.bal)}</div><div class="s">증감 ${fmtSigned(S.all.bal - S.all.prev)} · 자금 ${fmt(S.fund.bal)} + 어음·미수금 ${fmt(S.claim.bal)}</div></div>
       </div>
       ${emptyNotice()}
       <div class="ld-onepage">
         <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip">계정·계좌</span> 증감 <span class="ld-note">(누르면 오른쪽에 내역)</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr><th>계정 / 계좌</th><th class="num">${multi ? '기초잔액' : '전일잔액'}</th><th class="num">증가</th><th class="num">감소</th><th class="num">잔액</th></tr></thead>
           <tbody id="ldDLeft">${left}</tbody>
-          <tfoot><tr><td><b>합 계</b> <span class="ld-note">(받을어음·미수금 제외)</span></td><td class="num"><b>${fmt(S.tot.prev)}</b></td><td class="num"><b>${fmt(S.tot.inn)}</b></td><td class="num"><b>${fmt(S.tot.out)}</b></td><td class="num"><b>${fmt(S.tot.bal)}</b></td></tr></tfoot></table></div>
+          <tfoot><tr class="ld-total"><td><b>총합계</b></td><td class="num"><b>${fmt(S.all.prev)}</b></td><td class="num"><b>${fmt(S.all.inn)}</b></td><td class="num"><b>${fmt(S.all.out)}</b></td><td class="num"><b>${fmt(S.all.bal)}</b></td></tr></tfoot></table></div>
+          <p class="ld-note" style="margin:8px 4px 0">상단 잔액 카드 = 총합계. 입금·출금 카드는 자금 소계 기준(어음·미수금, 계좌 간 이체 제외)입니다.</p>
         </div>
         <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip" style="background:linear-gradient(180deg,#42b7e6,#0e8cc4)">입출금</span> 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
@@ -583,15 +610,18 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
           #ldPrintArea .rp-sub{color:#555;margin-bottom:8px} #ldPrintArea .rp-sum{display:flex;gap:18px;border:1px solid #999;padding:8px 10px;margin:8px 0;font-size:10.5px}
           #ldPrintArea .rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
           #ldPrintArea table{width:100%;border-collapse:collapse} #ldPrintArea th,#ldPrintArea td{border-bottom:1px solid #ccc;padding:4.4px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
-          #ldPrintArea th{background:#eee;text-align:left} #ldPrintArea .n{text-align:right} #ldPrintArea .g td{background:#f3f3f3;font-weight:700} #ldPrintArea .i td:first-child{padding-left:14px}
+          #ldPrintArea th{background:#eee;text-align:left} #ldPrintArea .n{text-align:right} #ldPrintArea .g td{background:#f3f3f3;font-weight:700} #ldPrintArea .s td{font-weight:700;border-top:1px solid #444} #ldPrintArea .s-cash td{background:#e8edf5} #ldPrintArea .s-fund td{background:#d3e2f8} #ldPrintArea .s-claim td{background:#fbeed8} #ldPrintArea .i td:first-child{padding-left:14px}
           #ldPrintArea .rp-grid td{max-width:105px} #ldPrintArea tfoot td{font-weight:700;border-top:1.5px solid #444} #ldPrintArea .rp-foot{margin-top:12px;color:#666;font-size:8px} }`;
       document.head.appendChild(st);
     }
     const S = DY.data, multi = DY.from !== DY.to, per = multi ? `${DY.from} ~ ${DY.to}` : DY.to;
     const n = v => fmt(v), sg = v => fmtSigned(v);
     let trs = '';
-    S.groups.forEach(g => {
-      trs += `<tr class="g"><td>${esc(g.name)}${isClaimName(g.name) ? ' (합계 제외)' : ''}</td><td class="n">${n(g.prev)}</td><td class="n">${g.inn ? n(g.inn) : ''}</td><td class="n">${g.out ? n(g.out) : ''}</td><td class="n">${n(g.bal)}</td></tr>`;
+    const subTr = (kind, label, o) => `<tr class="s s-${kind}"><td>${label}</td><td class="n">${n(o.prev)}</td><td class="n">${o.inn ? n(o.inn) : ''}</td><td class="n">${o.out ? n(o.out) : ''}</td><td class="n">${n(o.bal)}</td></tr>`;
+    dailyLayout(S).forEach(it => {
+      if (it.sub) { trs += subTr(it.sub, it.label, it.o); return; }
+      const g = it.g;
+      trs += `<tr class="g"><td>${esc(g.name)}</td><td class="n">${n(g.prev)}</td><td class="n">${g.inn ? n(g.inn) : ''}</td><td class="n">${g.out ? n(g.out) : ''}</td><td class="n">${n(g.bal)}</td></tr>`;
       const sub = (label, o) => { trs += `<tr class="i"><td>${esc(label)}</td><td class="n">${n(o.prev)}</td><td class="n">${o.inn ? n(o.inn) : ''}</td><td class="n">${o.out ? n(o.out) : ''}</td><td class="n">${n(o.bal)}</td></tr>`; };
       if (isBranchAcct(g)) DY.branch.branches.forEach(b => sub(b.name, { prev: b.prev, inn: b.in, out: b.out, bal: b.bal }));
       else if (isFxAcct(g)) fxRows().forEach(r => sub(r.currency === '?' ? '통화 미표기' : `${r.currency} ${fxFmt(r.bal_fx)} @${r.bal_fx ? rateFmt(r.bal_krw / r.bal_fx) : '-'}`, { prev: r.prev_krw, inn: r.in_krw, out: r.out_krw, bal: r.bal_krw }));
@@ -612,8 +642,8 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     let area = document.getElementById('ldPrintArea'); if (area) area.remove();
     area = document.createElement('div'); area.id = 'ldPrintArea';
     area.innerHTML = `<h1>자금일보</h1><div class="rp-sub">㈜창현 · 기준 ${esc(per)} · 단위: 원</div>
-      <div class="rp-sum"><span>${multi ? '기초' : '전일'}잔액 <b>${n(S.prev)}</b></span><span>입금 <b>+${n(S.flowIn)}</b></span><span>출금 <b>−${n(S.flowOut)}</b></span><span>잔액 <b>${n(S.bal)}</b></span><span>증감 <b>${sg(S.bal - S.prev)}</b></span>${S.transfer ? `<span>(계좌 간 이체 ${n(S.transfer)} 제외)</span>` : ''}</div>
-      <div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody><tfoot><tr><td>합 계 (받을어음·미수금 제외)</td><td class="n">${n(S.tot.prev)}</td><td class="n">${n(S.tot.inn)}</td><td class="n">${n(S.tot.out)}</td><td class="n">${n(S.tot.bal)}</td></tr></tfoot></table></div>
+      <div class="rp-sum"><span>${multi ? '기초' : '전일'}잔액 <b>${n(S.all.prev)}</b></span><span>입금 <b>+${n(S.flowIn)}</b></span><span>출금 <b>−${n(S.flowOut)}</b></span><span>잔액 <b>${n(S.all.bal)}</b></span><span>증감 <b>${sg(S.all.bal - S.all.prev)}</b></span>${S.transfer ? `<span>(입금·출금: 자금 기준, 계좌 간 이체 ${n(S.transfer)} 제외)</span>` : '<span>(입금·출금: 자금 기준)</span>'}</div>
+      <div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody><tfoot><tr><td>총합계</td><td class="n">${n(S.all.prev)}</td><td class="n">${n(S.all.inn)}</td><td class="n">${n(S.all.out)}</td><td class="n">${n(S.all.bal)}</td></tr></tfoot></table></div>
       <div class="rp-grid"><div>${top('debit', '입금')}</div><div>${top('credit', '출금')}</div></div>
       ${fxHtml}
       <div class="rp-foot">작성일시 ${new Date().toLocaleString('ko-KR')} · 전표(더존 iCUBE) 기준 · 외화 환차익(손)은 입력한 마감환율 기준 미실현 평가손익입니다.</div>`;
@@ -624,8 +654,8 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
 
   function dailyCsv() {
     const S = DY.data, rows = [['계정/계좌', '기초(전일)잔액', '증가', '감소', '잔액']];
-    S.groups.forEach(g => { rows.push([g.name, g.prev, g.inn, g.out, g.bal]); if (g.bank) g.rows.forEach(r => rows.push(['  ' + r.name, r.prev, r.inn, r.out, r.bal])); });
-    rows.push(['합계', S.tot.prev, S.tot.inn, S.tot.out, S.tot.bal], [], ['일자', '계좌', '상대거래처', '적요', '입금', '출금', '이체']);
+    dailyLayout(S).forEach(it => { if (it.sub) { rows.push([it.label, it.o.prev, it.o.inn, it.o.out, it.o.bal]); return; } const g = it.g; rows.push([g.name, g.prev, g.inn, g.out, g.bal]); if (g.bank) g.rows.forEach(r => rows.push(['  ' + r.name, r.prev, r.inn, r.out, r.bal])); });
+    rows.push(['총합계', S.all.prev, S.all.inn, S.all.out, S.all.bal], [], ['일자', '계좌', '상대거래처', '적요', '입금', '출금', '이체']);
     DY.lines.lines.forEach(l => rows.push([l.d, l.account_name + (l.partner_name ? ' ' + l.partner_name : ''), l.counter_partner || '', l.summary || '', l.debit > 0 ? l.debit : '', l.credit > 0 ? l.credit : '', l.is_transfer ? 'Y' : '']));
     const csv = '﻿' + rows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const a = document.createElement('a');
