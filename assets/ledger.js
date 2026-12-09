@@ -57,7 +57,7 @@
     #section-ledger td.ld-ell{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     #section-ledger .ld-subtab{padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer}
     #section-ledger .ld-subtab.active{background:var(--accent,#1d4ed8);color:#fff;border-color:var(--accent,#1d4ed8)}
-    #section-ledger .ld-fsg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+    #section-ledger .ld-fsg{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
     #section-ledger .ld-fsc{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface)}
     #section-ledger .ld-fsc .l{font-size:12px;color:var(--text-muted)} #section-ledger .ld-fsc .v{font-size:19px;font-weight:700;margin-top:2px} #section-ledger .ld-fsc .s{font-size:11.5px;color:var(--text-muted);margin-top:2px}
     #section-ledger .ld-fsc.main{background:var(--text-primary);color:var(--surface);border-color:var(--text-primary)} #section-ledger .ld-fsc.main .l,#section-ledger .ld-fsc.main .s{color:inherit;opacity:.8}
@@ -136,10 +136,11 @@
   function fundSummaryHtml(date, SD, SF, CD) {
     if (!SD || !SD.days || !SD.days.length) return '';
     const S = dailySummary(SD);
-    const sum = { cash: 0, dep: 0, fx: 0, stf: 0, recv: 0, other: 0 }, fxCodes = [], otherNames = [];
+    const sum = { cash: 0, dep: 0, fx: 0, stf: 0, recv: 0, bill: 0, other: 0 }, fxCodes = [], otherNames = [];
     S.groups.forEach(g => {
       if (/외화/.test(g.name)) { sum.fx += g.bal; fxCodes.push(g); }
       else if (/단기금융/.test(g.name)) sum.stf += g.bal;
+      else if (/받을어음/.test(g.name)) sum.bill += g.bal;
       else if (/미수/.test(g.name)) sum.recv += g.bal;
       else if (g.bank) sum.dep += g.bal;
       else if (g.code === '10100' || /^현금/.test(g.name)) sum.cash += g.bal;
@@ -183,6 +184,7 @@
         <div class="ld-fsc main"><div class="l">가용자금 (현금+예금+외화)</div><div class="v">${fmt(avail)}</div><div class="s">장부 기준${fxDiff ? ` · 외화 현재환율 반영 시 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}</div></div>
         <div class="ld-fsc"><div class="l">현금</div><div class="v">${fmt(sum.cash)}</div>${sum.other ? `<div class="s" title="${esc(otherNames.join(' / '))}">그 외 현금성 계정 ${fmt(sum.other)}: ${esc(otherNames.join(', '))}</div>` : ''}</div>
         <div class="ld-fsc"><div class="l">예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxBook)}</div><div class="s">보통예금 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}${fxDiff ? `<br>외화 현재환율 평가 ${fmt(fxVal)} (${fmtSigned(fxDiff)})` : ''}</div></div>
+        <div class="ld-fsc"><div class="l">받을어음</div><div class="v">${fmt(sum.bill)}</div></div>
         <div class="ld-fsc"><div class="l">미수금</div><div class="v">${fmt(sum.recv)}</div></div>
         <div class="ld-fsc"><div class="l">단기금융상품</div><div class="v">${fmt(sum.stf)}</div><div class="s">${docs.length}건 계약</div></div>
       </div>
