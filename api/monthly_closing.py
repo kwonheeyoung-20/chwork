@@ -725,6 +725,18 @@ def action_pl(qs):
     return {"ok": True, "kind": kind, "year": year, "rows": rows}
 
 
+def action_plm(qs):
+    """전표로 계산한 월별 손익(계정별). ?year=2026"""
+    try:
+        year = int(qs.get("year", [""])[0])
+    except ValueError:
+        raise BadRequest("year 값이 올바르지 않습니다.")
+    if not 2000 <= year <= 2100:
+        raise BadRequest("year 값이 올바르지 않습니다.")
+    rows = rpc("ledger_pl_monthly", {"p_year": year})
+    return {"ok": True, "year": year, "rows": rows, "truncated": len(rows) >= 1000}
+
+
 def post_pl_replace(body):
     """손익 자료 저장. lines: [{fiscal_year, period_no, row_no, label, indent, amount}]
     같은 (kind, fiscal_year)는 통째로 교체한다."""
@@ -1046,6 +1058,8 @@ class handler(BaseHTTPRequestHandler):
             msg = exc.body
             if "source" in str(msg) and "ledger_uploads" in str(msg):
                 msg = "DB에 128_ledger_upload_source.sql을 먼저 실행해 주세요."
+            elif "ledger_pl_monthly" in str(msg):
+                msg = "DB에 132_ledger_pl_monthly.sql을 먼저 실행해 주세요."
             elif "ledger_pl_lines" in str(msg):
                 msg = "DB에 130_ledger_pl_lines.sql을 먼저 실행해 주세요."
             elif "ledger_partner_opening" in str(msg) or "ledger_cash_partner_balance" in str(msg) or "ledger_cash_daily_p" in str(msg):
@@ -1069,6 +1083,7 @@ class handler(BaseHTTPRequestHandler):
                 "accounts": lambda: action_accounts(),
                 "opening": lambda: action_opening(qs),
                 "pl": lambda: action_pl(qs),
+                "plm": lambda: action_plm(qs),
             }.get(action)
             if not fn:
                 return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
