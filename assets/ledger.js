@@ -196,24 +196,25 @@
       <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:12px;align-items:start">${stfBlock}${fxBlock}</div>`;
   }
 
-  /* 계좌별 잔액: 모든 계정을 계정당 한 줄로 합치고(거래처가 하나뿐이면 그대로), 줄을 누르면 거래처별 내역을 펼침 */
-  function fundAcctRowsHtml(accts) {
+  /* 계좌별 잔액: 모든 계정을 계정당 한 줄(위 카드와 같은 순서)로 보여주고, 줄을 누르면 거래처·통화별 세부내역을 펼침 */
+  const FUND_OPEN = new Set();
+  const fundRank = n => /^현금/.test(n) ? 0 : /외화/.test(n) ? 2 : /받을어음/.test(n) ? 3 : /미수/.test(n) ? 4 : /단기금융/.test(n) ? 5 : BANK_RE.test(n) ? 1 : 6;
+  function fundAcctRowsHtml(accts, SF) {
     if (!accts.length) return '<tr><td colspan="5" class="ld-note">현금성 계정이 없습니다.</td></tr>';
-    const row = a => `<td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td>`;
-    const folds = {}, out = []; let seq = 0;
-    accts.forEach(a => {
-      let f = folds[a.account];
-      if (!f) { f = folds[a.account] = { id: 'f' + (++seq), name: a.account, items: [], at: out.length }; out.push(null); }
-      f.items.push(a);
-    });
-    Object.values(folds).forEach(f => {
-      if (f.items.length === 1) { const a = f.items[0]; out[f.at] = `<tr><td>${esc(a.name)} <span class="ld-note">${esc(a.account || '')}</span></td>${row(a)}</tr>`; return; }
-      const sum = f.items.reduce((t, a) => ({ prev_balance: t.prev_balance + a.prev_balance, in: t.in + a.in, out: t.out + a.out, balance: t.balance + a.balance }), { prev_balance: 0, in: 0, out: 0, balance: 0 });
-      const kids = f.items.filter(a => Math.abs(a.prev_balance) >= 0.5 || a.in || a.out || Math.abs(a.balance) >= 0.5);
-      out[f.at] = `<tr class="ld-click" data-fold="${f.id}" style="cursor:pointer;background:var(--bg)"><td><span class="ld-arrow">▸</span> <b>${esc(f.name)}</b> <span class="ld-note">${kids.length}개 거래처 · 누르면 세부내역</span></td>${row(sum)}</tr>`
-        + kids.map(a => `<tr data-child="${f.id}" style="display:none"><td style="padding-left:26px">${esc(a.name)}</td>${row(a)}</tr>`).join('');
-    });
-    return out.join('');
+    const cells = a => `<td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td>`;
+    const gs = {};
+    accts.forEach(a => { const code = String(a.code).split('|')[0]; (gs[code] || (gs[code] = { code, name: a.account || code, items: [] })).items.push(a); });
+    return Object.values(gs).sort((x, y) => fundRank(x.name) - fundRank(y.name) || x.code.localeCompare(y.code)).map(g => {
+      const sum = g.items.reduce((t, a) => ({ prev_balance: t.prev_balance + a.prev_balance, in: t.in + a.in, out: t.out + a.out, balance: t.balance + a.balance }), { prev_balance: 0, in: 0, out: 0, balance: 0 });
+      let kids = g.items.filter(a => Math.abs(a.prev_balance) >= 0.5 || a.in || a.out || Math.abs(a.balance) >= 0.5).map(a => ({ label: a.name, o: a }));
+      if (/외화/.test(g.name) && SF && SF.anchored && SF.rows) {   // 외화는 통화별로
+        const cr = SF.rows.filter(r => Math.abs(r.bal_fx) >= 0.005 || Math.abs(r.bal_krw) >= 0.5 || Math.abs(r.prev_krw) >= 0.5 || r.in_krw || r.out_krw);
+        if (cr.length) kids = cr.map(r => ({ label: r.currency === '?' ? '통화 미표기' : `${r.currency} ${fxFmt(r.bal_fx)} @${r.bal_fx ? rateFmt(r.bal_krw / r.bal_fx) : '-'}`, o: { prev_balance: r.prev_krw, in: r.in_krw, out: r.out_krw, balance: r.bal_krw } }));
+      }
+      const open = FUND_OPEN.has(g.code);
+      return `<tr class="ld-click${open ? ' open' : ''}" data-fold="${esc(g.code)}" style="cursor:pointer;background:var(--bg)"><td><span class="ld-arrow">${open ? '▾' : '▸'}</span> <b>${esc(g.name)}</b> <span class="ld-note">${kids.length}건 · 누르면 세부내역</span></td>${cells(sum)}</tr>`
+        + kids.map(k => `<tr data-child="${esc(g.code)}" style="${open ? '' : 'display:none'}"><td style="padding-left:26px">${esc(k.label)}</td>${cells(k.o)}</tr>`).join('');
+    }).join('');
   }
 
   async function renderFund(dateStr) {
@@ -258,12 +259,13 @@
       // 환율·계약 정보는 화면을 먼저 보여 준 뒤 따로 불러와 채움
       Promise.all([apiGet({ action: 'fx', from: d.date, to: d.date }).catch(() => null),
         fetch(apiBase() + '/api/contract_docs', { headers: { 'X-HR-Password': hrPassword() } }).then(r => r.ok ? r.json() : null).catch(() => null)])
-        .then(([SF, CD]) => { const h = q('#ldFundSum'); if (h && h.dataset.d === d.date) h.innerHTML = fundSummaryHtml(d.date, groupsFromFund(d.accounts), SF, CD, false); });
+        .then(([SF, CD]) => { const h = q('#ldFundSum'); if (h && h.dataset.d === d.date) { h.innerHTML = fundSummaryHtml(d.date, groupsFromFund(d.accounts), SF, CD, false); const fb = q('#ldFundBody'); if (fb) { const tot = fb.lastElementChild; fb.innerHTML = fundAcctRowsHtml(d.accounts, SF); fb.appendChild(tot); } } });
       q('#ldFundBody').onclick = ev => {
         const tr = ev.target.closest('tr[data-fold]'); if (!tr) return;
         const open = tr.classList.toggle('open');
+        if (open) FUND_OPEN.add(tr.dataset.fold); else FUND_OPEN.delete(tr.dataset.fold);
         tr.querySelector('.ld-arrow').textContent = open ? '▾' : '▸';
-        q('#ldFundBody').querySelectorAll(`tr[data-child="${tr.dataset.fold}"]`).forEach(r => { r.style.display = open ? '' : 'none'; });
+        q('#ldFundBody').querySelectorAll(`tr[data-child="${CSS.escape(tr.dataset.fold)}"]`).forEach(r => { r.style.display = open ? '' : 'none'; });
       };
       q('#ldFundGo').onclick = () => renderFund(q('#ldFundDate').value);
       q('#ldFundDate').onkeydown = e => { if (e.key === 'Enter') renderFund(q('#ldFundDate').value); };
