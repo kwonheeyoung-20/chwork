@@ -233,20 +233,28 @@ def parse_date(s, name="date"):
 
 
 def guess_type(code, name):
-    """계정 분류 초기 추정(설정 화면에서 수정 가능)."""
+    """계정 분류 초기 추정(설정 화면에서 수정 가능).
+    더존 iCUBE 5자리 코드 체계: 10000~24999 자산, 25000~32999 부채, 33000~39999 자본,
+    40000~44999 수익(매출), 45000 이상 비용. 90000번대(영업외)는 이름이 수익·이익·차익으로 끝나면 수익.
+    5자리가 아닌 코드는 첫 자리(1자산 2부채 3자본 4수익 그 외 비용)로 추정."""
     name = name or ""
+    digits = re.sub(r"\D", "", code or "")
+    if len(digits) >= 5:
+        n = int(digits[:5])
+        if n < 25000:
+            return "asset"
+        if n < 33000:
+            return "liability"
+        if n < 40000:
+            return "equity"
+        if n < 45000:
+            return "revenue"
+        if n >= 90000 and re.search(r"(수익|이익|차익|환입|수입)$", name) and "손실" not in name:
+            return "revenue"
+        return "expense"
     first = (code or "0")[:1]
-    if first == "1":
-        t = "asset"
-    elif first == "2":
-        t = "liability"
-    elif first == "3":
-        t = "equity"
-    elif first == "4":
-        t = "revenue"
-    else:
-        t = "expense"
-    if t == "expense" and (name.endswith("수익") or name.endswith("이익")) and "손실" not in name:
+    t = {"1": "asset", "2": "liability", "3": "equity", "4": "revenue"}.get(first, "expense")
+    if t == "expense" and re.search(r"(수익|이익|차익)$", name) and "손실" not in name:
         t = "revenue"
     return t
 
@@ -349,6 +357,17 @@ def action_status():
         "GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.asc&limit=1"
     ) or []
     accts = rest_request("GET", "ledger_accounts?select=account_code,is_cash") or []
+    try:
+        pl = rest_request(
+            "GET", "ledger_pl_lines?select=kind,fiscal_year&row_no=eq.1&period_no=eq.0&order=fiscal_year.desc") or []
+    except SupabaseError:
+        pl = []  # 130 SQL 실행 전
+    try:
+        po = rest_request(
+            "GET", "ledger_partner_opening?select=as_of_date&order=as_of_date.desc&limit=1") or []
+        partner_as_of = po[0]["as_of_date"] if po else None
+    except SupabaseError:
+        partner_as_of = None  # 129 SQL 실행 전
     return {
         "ok": True,
         "uploads": uploads,
@@ -357,30 +376,40 @@ def action_status():
         "voucher_last": last_v[0]["voucher_date"] if last_v else None,
         "account_count": len(accts),
         "cash_account_count": sum(1 for a in accts if a.get("is_cash")),
+        "partner_opening_as_of": partner_as_of,
+        "pl_reports": [{"kind": r["kind"], "year": r["fiscal_year"]} for r in pl],
         "api_ready": API_READY,
     }
 
 
 def build_daily(date_from, date_to):
-    """기간 내 일별 자금 흐름. 반환: (accounts, days)"""
-    start_bal = balances_asof(date_from - datetime.timedelta(days=1))
-    # Supabase는 한 번에 1000행까지만 돌려주므로 31일씩 나눠서 조회
+    """기간 내 일별 자금 흐름(계좌=계정+거래처 단위). 반환: (accounts, days)"""
+    start = rpc("ledger_cash_partner_balance", {"p_to": (date_from - datetime.timedelta(days=1)).isoformat()})
+    names, subs, running = {}, {}, {}
+    for r in start:
+        k = f"{r['account_code']}|{r['partner_code']}"
+        names[k] = r.get("partner_name") or r["partner_code"] or "(거래처 미지정)"
+        subs[k] = r.get("account_name") or r["account_code"]
+        running[k] = num(r["ending"])
+
+    # Supabase는 한 번에 1000행까지만 돌려주므로 15일씩 나눠서 조회
     daily = []
     cur = date_from
     while cur <= date_to:
-        end = min(cur + datetime.timedelta(days=30), date_to)
-        daily += rpc("ledger_cash_daily", {"p_from": cur.isoformat(), "p_to": end.isoformat()})
+        end = min(cur + datetime.timedelta(days=14), date_to)
+        daily += rpc("ledger_cash_daily_p", {"p_from": cur.isoformat(), "p_to": end.isoformat()})
         cur = end + datetime.timedelta(days=1)
     transfers = {r["d"]: num(r["amount"]) for r in rpc(
         "ledger_cash_transfers", {"p_from": date_from.isoformat(), "p_to": date_to.isoformat()})}
 
-    names = {c: n for c, (n, _) in start_bal.items()}
     by_day = {}
     for r in daily:
-        names.setdefault(r["account_code"], r.get("account_name") or r["account_code"])
-        by_day.setdefault(r["d"], {})[r["account_code"]] = (num(r["debit"]), num(r["credit"]))
-    codes = sorted(names)
-    running = {c: start_bal.get(c, ("", 0.0))[1] for c in codes}
+        k = f"{r['account_code']}|{r['partner_code']}"
+        names.setdefault(k, r.get("partner_name") or r["partner_code"] or "(거래처 미지정)")
+        subs.setdefault(k, r.get("account_name") or r["account_code"])
+        running.setdefault(k, 0.0)
+        by_day.setdefault(r["d"], {})[k] = (num(r["debit"]), num(r["credit"]))
+    keys = sorted(running)
 
     days = []
     d = date_from
@@ -389,12 +418,12 @@ def build_daily(date_from, date_to):
         prev_total = sum(running.values())
         gross_in = gross_out = 0.0
         per = {}
-        for c in codes:
-            dr, cr = by_day.get(key, {}).get(c, (0.0, 0.0))
-            running[c] += dr - cr
+        for k in keys:
+            dr, cr = by_day.get(key, {}).get(k, (0.0, 0.0))
+            running[k] += dr - cr
             gross_in += dr
             gross_out += cr
-            per[c] = {"in": dr, "out": cr, "balance": running[c]}
+            per[k] = {"in": dr, "out": cr, "balance": running[k]}
         tr = transfers.get(key, 0.0)
         days.append({
             "date": key,
@@ -407,7 +436,13 @@ def build_daily(date_from, date_to):
             "has_activity": key in by_day,
         })
         d += datetime.timedelta(days=1)
-    accounts = [{"code": c, "name": names[c]} for c in codes]
+
+    # 기간 내내 잔액 0이고 입출금도 없는 계좌는 숨김
+    start_bal = {k: num(r["ending"]) for r in start for k in [f"{r['account_code']}|{r['partner_code']}"]}
+    live = [k for k in keys
+            if abs(start_bal.get(k, 0.0)) >= 0.5
+            or any(abs(x["accounts"][k]["balance"]) >= 0.5 or x["accounts"][k]["in"] or x["accounts"][k]["out"] for x in days)]
+    accounts = [{"code": k, "name": names[k], "account": subs[k]} for k in live]
     return accounts, days
 
 
@@ -424,7 +459,7 @@ def action_fund(qs):
         t = today["accounts"][a["code"]]
         prev = t["balance"] - t["in"] + t["out"]
         acct_rows.append({
-            "code": a["code"], "name": a["name"], "prev_balance": prev,
+            "code": a["code"], "name": a["name"], "account": a.get("account", ""), "prev_balance": prev,
             "in": t["in"], "out": t["out"], "balance": t["balance"],
         })
     month_in = sum(x["in"] for x in days)
@@ -620,6 +655,116 @@ def post_opening_replace(body):
     return {"ok": True, "rows": len(payload), "as_of_date": as_of.isoformat()}
 
 
+def post_partner_opening_replace(body):
+    """더존 거래처원장(잔액)의 거래처별 기초잔액 저장. 같은 기준일은 통째로 교체."""
+    as_of = parse_date(str(body.get("as_of_date") or ""), "기준일")
+    rows = body.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise BadRequest("거래처별 기초잔액 행이 없습니다.")
+    merged = {}
+    for i, r in enumerate(rows):
+        code = str(r.get("account_code") or "").strip()
+        if not code:
+            raise BadRequest(f"{i + 1}번째 행: 계정코드가 비어 있습니다.")
+        pcode = str(r.get("partner_code") or "").strip()[:60]
+        m = merged.setdefault((code[:40], pcode), {
+            "account_code": code[:40], "account_name": None,
+            "partner_code": pcode, "partner_name": None, "balance": 0.0})
+        m["balance"] += num(r.get("balance"))
+        if r.get("account_name"):
+            m["account_name"] = str(r["account_name"]).strip()[:200]
+        if r.get("partner_name"):
+            m["partner_name"] = str(r["partner_name"]).strip()[:200]
+    up = rest_request(
+        "POST", "ledger_uploads",
+        body={"kind": "opening", "file_name": str(body.get("file_name") or "")[:200] + " (거래처별)",
+              "status": "committed", "date_from": as_of.isoformat(), "date_to": as_of.isoformat(),
+              "row_count": len(merged)},
+        prefer="return=representation",
+    )
+    uid = up[0]["id"]
+    rest_request("DELETE", f"ledger_partner_opening?as_of_date=eq.{as_of.isoformat()}", prefer="return=minimal")
+    payload = []
+    for m in merged.values():
+        m["balance"] = round(m["balance"], 2)
+        m["as_of_date"] = as_of.isoformat()
+        m["upload_id"] = uid
+        payload.append(m)
+    for i in range(0, len(payload), 1500):
+        rest_request("POST", "ledger_partner_opening", body=payload[i:i + 1500], prefer="return=minimal")
+    return {"ok": True, "rows": len(payload), "as_of_date": as_of.isoformat()}
+
+
+def action_pl(qs):
+    """손익 자료 조회. ?kind=monthly|annual&year=2025 -> 행(과목)별로 기간 금액을 묶어서 반환"""
+    kind = qs.get("kind", [""])[0]
+    if kind not in ("monthly", "annual"):
+        raise BadRequest("kind는 monthly 또는 annual 이어야 합니다.")
+    try:
+        year = int(qs.get("year", [""])[0])
+    except ValueError:
+        raise BadRequest("year 값이 올바르지 않습니다.")
+    lines, offset = [], 0
+    while offset < 5000:  # Supabase는 한 번에 1000행까지만 돌려줌
+        part = rest_request(
+            "GET",
+            f"ledger_pl_lines?select=row_no,label,indent,period_no,amount&kind=eq.{kind}&fiscal_year=eq.{year}"
+            f"&order=row_no.asc,period_no.asc&limit=1000&offset={offset}") or []
+        lines += part
+        if len(part) < 1000:
+            break
+        offset += 1000
+    rows, index = [], {}
+    for ln in lines:
+        r = index.get(ln["row_no"])
+        if r is None:
+            r = {"row_no": ln["row_no"], "label": ln["label"], "indent": ln["indent"], "amounts": {}}
+            index[ln["row_no"]] = r
+            rows.append(r)
+        r["amounts"][str(ln["period_no"])] = num(ln["amount"])
+    return {"ok": True, "kind": kind, "year": year, "rows": rows}
+
+
+def post_pl_replace(body):
+    """손익 자료 저장. lines: [{fiscal_year, period_no, row_no, label, indent, amount}]
+    같은 (kind, fiscal_year)는 통째로 교체한다."""
+    kind = body.get("kind")
+    if kind not in ("monthly", "annual"):
+        raise BadRequest("kind는 monthly 또는 annual 이어야 합니다.")
+    lines = body.get("lines")
+    if not isinstance(lines, list) or not lines:
+        raise BadRequest("저장할 손익 행이 없습니다.")
+    payload, years = [], set()
+    for i, ln in enumerate(lines):
+        try:
+            fy, pn, rn = int(ln.get("fiscal_year")), int(ln.get("period_no", 0)), int(ln.get("row_no"))
+        except (TypeError, ValueError):
+            raise BadRequest(f"{i + 1}번째 행: 연도/기간/행번호가 올바르지 않습니다.")
+        label = str(ln.get("label") or "").strip()[:200]
+        if not label:
+            raise BadRequest(f"{i + 1}번째 행: 과목명이 비어 있습니다.")
+        if not 0 <= pn <= 12 or (kind == "annual" and pn != 0):
+            raise BadRequest(f"{i + 1}번째 행: 기간 값이 올바르지 않습니다.")
+        years.add(fy)
+        payload.append({"kind": kind, "fiscal_year": fy, "period_no": pn, "row_no": rn,
+                        "label": label, "indent": max(int(ln.get("indent") or 0), 0),
+                        "amount": round(num(ln.get("amount")), 2)})
+    for fy in sorted(years):
+        rest_request("DELETE", f"ledger_pl_lines?kind=eq.{kind}&fiscal_year=eq.{fy}", prefer="return=minimal")
+    for i in range(0, len(payload), 1500):
+        rest_request("POST", "ledger_pl_lines", body=payload[i:i + 1500], prefer="return=minimal")
+    return {"ok": True, "lines": len(payload), "years": sorted(years)}
+
+
+def action_opening(qs):
+    """기초잔액 조회(거래처원장 업로드 시 시산표 기초와 대조용). ?as_of=YYYY-MM-DD"""
+    as_of = parse_date(qs.get("as_of", [""])[0], "기준일")
+    rows = rest_request(
+        "GET", f"ledger_opening?select=account_code,account_name,balance&as_of_date=eq.{as_of.isoformat()}&limit=1000"
+    ) or []
+    return {"ok": True, "rows": rows}
+
+
 def post_accounts_save(body):
     accounts = body.get("accounts")
     if not isinstance(accounts, list) or not accounts:
@@ -653,6 +798,8 @@ POST_ACTIONS = {
     "upload_cancel": post_upload_cancel,
     "api_import": post_api_import,
     "opening_replace": post_opening_replace,
+    "partner_opening_replace": post_partner_opening_replace,
+    "pl_replace": post_pl_replace,
     "accounts_save": post_accounts_save,
 }
 
@@ -899,6 +1046,10 @@ class handler(BaseHTTPRequestHandler):
             msg = exc.body
             if "source" in str(msg) and "ledger_uploads" in str(msg):
                 msg = "DB에 128_ledger_upload_source.sql을 먼저 실행해 주세요."
+            elif "ledger_pl_lines" in str(msg):
+                msg = "DB에 130_ledger_pl_lines.sql을 먼저 실행해 주세요."
+            elif "ledger_partner_opening" in str(msg) or "ledger_cash_partner_balance" in str(msg) or "ledger_cash_daily_p" in str(msg):
+                msg = "DB에 129_ledger_partner_cash.sql을 먼저 실행해 주세요."
             elif "ledger_" in str(msg) and ("does not exist" in str(msg) or "Could not find" in str(msg)):
                 msg = "DB 테이블이 아직 없습니다. 127_ledger_core.sql을 Supabase에서 먼저 실행해 주세요."
             return self._json(502, {"ok": False, "message": f"supabase_error: {msg}"})
@@ -909,19 +1060,19 @@ class handler(BaseHTTPRequestHandler):
             if not self._ledger_authorized():
                 return self._json(401, {"ok": False, "message": "인증이 필요합니다."})
             action = qs.get("action", [""])[0]
-            if action == "status":
-                return self._json(200, action_status())
-            if action == "fund":
-                return self._json(200, action_fund(qs))
-            if action == "daily":
-                return self._json(200, action_daily(qs))
-            if action == "lines":
-                return self._json(200, action_lines(qs))
-            if action == "tb":
-                return self._json(200, action_tb(qs))
-            if action == "accounts":
-                return self._json(200, action_accounts())
-            return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
+            fn = {
+                "status": lambda: action_status(),
+                "fund": lambda: action_fund(qs),
+                "daily": lambda: action_daily(qs),
+                "lines": lambda: action_lines(qs),
+                "tb": lambda: action_tb(qs),
+                "accounts": lambda: action_accounts(),
+                "opening": lambda: action_opening(qs),
+                "pl": lambda: action_pl(qs),
+            }.get(action)
+            if not fn:
+                return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
+            return self._json(200, fn())
         except Exception as exc:
             return self._ledger_fail(exc)
 
