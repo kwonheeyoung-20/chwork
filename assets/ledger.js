@@ -136,13 +136,14 @@
   function fundSummaryHtml(date, SD, SF, CD) {
     if (!SD || !SD.days || !SD.days.length) return '';
     const S = dailySummary(SD);
-    const sum = { cash: 0, dep: 0, fx: 0, stf: 0, recv: 0 }, fxCodes = [];
+    const sum = { cash: 0, dep: 0, fx: 0, stf: 0, recv: 0, other: 0 }, fxCodes = [], otherNames = [];
     S.groups.forEach(g => {
       if (/외화/.test(g.name)) { sum.fx += g.bal; fxCodes.push(g); }
       else if (/단기금융/.test(g.name)) sum.stf += g.bal;
       else if (/미수/.test(g.name)) sum.recv += g.bal;
       else if (g.bank) sum.dep += g.bal;
-      else sum.cash += g.bal;
+      else if (g.code === '10100' || /^현금/.test(g.name)) sum.cash += g.bal;
+      else { sum.other += g.bal; otherNames.push(`${g.name} ${fmt(g.bal)}`); }
     });
     // 외화: 환율 비교
     let fxVal = sum.fx, fxLines = '', fxDiff = 0, fxNote = '';
@@ -159,7 +160,7 @@
       fxVal = sum.fx - book + val;   // 통화별 합계가 장부와 다를 때도 장부 잔액 기준으로 평가차액만 반영
       if (!haveAll && rows.length) fxNote = '마감환율이 없는 통화는 장부금액으로 계산했습니다. 자금일보 하단에서 환율을 입력·저장하세요.';
     } else if (sum.fx) fxNote = '통화별 외화 잔액이 등록되지 않았습니다(자금일보 하단 “외화 기준 잔액”).';
-    const avail = sum.cash + sum.dep + fxVal;
+    const fxBook = sum.fx, avail = sum.cash + sum.dep + fxBook, availEval = sum.cash + sum.dep + fxVal;   // 가용자금은 재무상태표와 같은 장부 기준, 외화 평가 반영액은 별도 표기
     // 단기금융상품 계약 정보
     const todayS = todayISO();
     const docs = ((CD && CD.documents) || []).filter(x => x.doc_group === 'financial' && !x.terminated_date)
@@ -179,9 +180,9 @@
         <tfoot><tr><td colspan="4"><b>합계 환차익(손)</b></td><td class="num ${fxDiff >= 0 ? 'pos' : 'neg'}"><b>${fmtSigned(fxDiff)}</b></td></tr></tfoot></table>${fxNote ? `<p class="ld-note" style="margin-top:4px">${esc(fxNote)}</p>` : ''}</div>`
       : (fxNote ? `<p class="ld-note">${esc(fxNote)}</p>` : '');
     return `<div class="ld-fsg">
-        <div class="ld-fsc main"><div class="l">가용자금 (현금+예금+외화)</div><div class="v">${fmt(avail)}</div><div class="s">${fxDiff ? `외화 환율 반영 ${fmtSigned(fxDiff)}` : '장부 기준'}</div></div>
-        <div class="ld-fsc"><div class="l">현금</div><div class="v">${fmt(sum.cash)}</div></div>
-        <div class="ld-fsc"><div class="l">예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxVal)}</div><div class="s">원화 ${fmt(sum.dep)} · 외화 ${fmt(fxVal)}${fxDiff ? ` (장부 ${fmt(sum.fx)})` : ''}</div></div>
+        <div class="ld-fsc main"><div class="l">가용자금 (현금+예금+외화)</div><div class="v">${fmt(avail)}</div><div class="s">장부 기준${fxDiff ? ` · 외화 현재환율 반영 시 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}</div></div>
+        <div class="ld-fsc"><div class="l">현금</div><div class="v">${fmt(sum.cash)}</div>${sum.other ? `<div class="s" title="${esc(otherNames.join(' / '))}">그 외 현금성 계정 ${fmt(sum.other)}: ${esc(otherNames.join(', '))}</div>` : ''}</div>
+        <div class="ld-fsc"><div class="l">예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxBook)}</div><div class="s">보통예금 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}${fxDiff ? `<br>외화 현재환율 평가 ${fmt(fxVal)} (${fmtSigned(fxDiff)})` : ''}</div></div>
         <div class="ld-fsc"><div class="l">미수금</div><div class="v">${fmt(sum.recv)}</div></div>
         <div class="ld-fsc"><div class="l">단기금융상품</div><div class="v">${fmt(sum.stf)}</div><div class="s">${docs.length}건 계약</div></div>
       </div>
@@ -376,7 +377,7 @@
     return `<div class="panel ld-dense" id="ldFxPanel"><div class="panel-header"><h2 style="font-size:14px">외화보통예금 통화별 · 마감환율 평가 <span class="ld-note">(${esc(to)} 기준 · 환율을 입력하면 환차손익이 계산됩니다)</span></h2></div>
       <table class="table"><thead><tr><th>통화</th><th class="num">외화잔액</th><th class="num">장부환율</th><th class="num">장부금액(원)</th><th class="num">마감환율</th><th class="num">평가금액(원)</th><th class="num">환차익(손)</th></tr></thead>
       <tbody>${rows}</tbody><tfoot><tr><td colspan="3"><b>합 계</b></td><td class="num"><b>${fmt(sumKrw)}</b></td><td></td><td class="num" id="ldFxTotVal"><b>${tagged.length ? fmt(tagged.reduce((s, e) => s + e.val, 0)) : '-'}</b></td><td class="num ${totDiff >= 0 ? 'pos' : 'neg'}" id="ldFxTotDiff"><b>${tagged.length ? fmtSigned(totDiff) : '-'}</b></td></tr></tfoot></table>
-      <div class="ld-row" style="margin-top:6px"><button class="secondary" id="ldFxSave">${esc(to)} 환율 저장</button><span class="ld-note" id="ldFxMsg">환차익(손) = 외화잔액 × 마감환율 − 장부금액. 저장하지 않고 숫자만 바꿔 가며 시뮬레이션해도 됩니다.</span></div>
+      <div class="ld-row" style="margin-top:6px"><button class="secondary" id="ldFxAuto">환율 자동 가져오기</button><button class="secondary" id="ldFxSave">${esc(to)} 환율 저장</button><span class="ld-note" id="ldFxMsg">환차익(손) = 외화잔액 × 마감환율 − 장부금액. 저장하지 않고 숫자만 바꿔 가며 시뮬레이션해도 됩니다.</span></div>
       ${Math.abs(diff) >= 1 ? `<p class="ld-warn" style="margin-top:6px">외화보통예금 장부 잔액(${fmt(fxg.bal)})과 통화별 합계(${fmt(sumKrw)})가 ${fmtSigned(diff)}원 차이납니다. 기준 잔액의 환율·원화금액을 확인해 주세요.</p>` : ''}
       ${unt.length ? `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12.5px" class="ld-warn">통화 표기가 없는 외화 전표 ${unt.length}건 (통화별로 나뉘지 않음)</summary><table class="table"><tbody>${unt.map(u => `<tr><td>${esc(u.date.slice(5))}</td><td>${esc(u.no)}</td><td class="num">${fmtSigned(u.krw)}</td><td>${esc(u.summary)}</td></tr>`).join('')}</tbody></table></details>` : ''}
       ${form}</div>`;
@@ -396,6 +397,17 @@
       if (a) a.innerHTML = `<b>${n ? fmt(tv) : '-'}</b>`; if (b) { b.innerHTML = `<b>${n ? fmtSigned(td) : '-'}</b>`; b.className = 'num ' + (td >= 0 ? 'pos' : 'neg'); }
     };
     host.querySelectorAll('.ld-fxrate').forEach(i => i.addEventListener('input', recalc));
+    const au = host.querySelector('#ldFxAuto');
+    if (au) au.onclick = async () => {
+      const msg = host.querySelector('#ldFxMsg'); msg.textContent = '환율을 가져오는 중…'; au.disabled = true;
+      try {
+        const r = await apiGet({ action: 'fxrate', date: DY.to });
+        if (!r.available) { msg.innerHTML = `<span class="ld-warn">${esc(r.message || '환율을 가져오지 못했습니다. 직접 입력해 주세요.')}</span>`; return; }
+        let n = 0;
+        host.querySelectorAll('.ld-fxrate').forEach(i => { const v = r.rates[i.dataset.cur]; if (v) { i.value = Number(v.toFixed(4)); i.dispatchEvent(new Event('input')); n++; } });
+        msg.innerHTML = `<span class="ld-ok">${esc(r.source)} ${esc(r.date)} 기준 ${n}개 통화를 채웠습니다.${r.date !== r.requested ? ` (${esc(r.requested)}은 환율이 없어 직전 영업일 사용)` : ''} 확인 후 “환율 저장”을 눌러 주세요.</span>`;
+      } catch (e) { msg.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`; } finally { au.disabled = false; }
+    };
     const sv = host.querySelector('#ldFxSave');
     if (sv) sv.onclick = async () => {
       const rates = [...host.querySelectorAll('.ld-fxrate')].filter(i => i.value !== '' && parseFloat(i.value) > 0).map(i => ({ currency: i.dataset.cur, rate: parseFloat(i.value) }));
@@ -549,7 +561,7 @@
   }
 
   /* ═════════ 현금성 자산 비교 (과거 시점 vs 현재) ═════════ */
-  const CP = { date: null, base: null };
+  const CP = { date: null, base: null, stf: false };
   function yearAgo(iso) {
     const y = +iso.slice(0, 4) - 1, m = +iso.slice(5, 7), d = +iso.slice(8, 10);
     const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -586,13 +598,17 @@
         <label>기준일(현재) <input type="date" id="ldCDate" value="${esc(date)}"></label>
         <label>비교일 <input type="date" id="ldCBase" value="${esc(base)}"></label>
         <button class="secondary" id="ldCGo">비교</button>
+        <label style="font-size:12.5px"><input type="checkbox" id="ldCStf" ${CP.stf ? 'checked' : ''}> 단기금융상품 포함</label>
         ${quick.map(([t, v]) => `<button class="secondary ld-cq" data-v="${v}" style="padding:4px 10px">${t}</button>`).join('')}
       </div>
       <div id="ldCBody"><p class="ld-note">불러오는 중…</p></div>`;
     q('#ldCGo').onclick = () => renderCmp(q('#ldCDate').value, q('#ldCBase').value);
+    q('#ldCStf').onchange = () => { CP.stf = q('#ldCStf').checked; renderCmp(q('#ldCDate').value, q('#ldCBase').value); };
     pane.querySelectorAll('.ld-cq').forEach(b => { b.onclick = () => renderCmp(q('#ldCDate').value, b.dataset.v); });
     try {
       const d = await apiGet({ action: 'cashcmp', date, base });
+      let C = null;
+      if (d.base_available) C = await apiGet({ action: 'cashcounter', date, base, stf: CP.stf ? 1 : 0 }).catch(e => ({ error: e.message }));
       if (!d.base_available) {
         q('#ldCBody').innerHTML = `<div class="panel"><p class="ld-warn">비교일(${esc(base)})의 자료가 없습니다. 이 시스템의 자료는 ${esc(d.earliest_data || '(기초잔액 없음)')} 기초잔액부터 시작합니다.</p>
           <p class="ld-note" style="margin-top:6px">${d.earliest_data ? `비교일을 ${esc(d.earliest_data)} 이후로 바꾸거나, ` : ''}더 이전 시점과 비교하려면 그 전년도 말 시산표·거래처원장(기초잔액)과 해당 연도 전표를 올려 주세요.</p>
@@ -600,12 +616,48 @@
         const eb = q('#ldCEarliest'); if (eb) eb.onclick = () => renderCmp(date, d.earliest_data);
         return;
       }
-      drawCmp(d);
+      drawCmp(d, C);
     } catch (e) { q('#ldCBody').innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
   }
 
-  function drawCmp(d) {
-    const A = cmpGroups(d.current), B = cmpGroups(d.base_snapshot), F = d.flow;
+  function causeHtml(C) {
+    if (!C || C.error) return `<div class="panel"><p class="ld-warn">유입·유출 원인 자료를 불러오지 못했습니다${C && C.error ? ': ' + esc(C.error) : ''}. (135_ledger_cash_counter.sql 실행 여부를 확인해 주세요)</p></div>`;
+    const agg = { in: {}, out: {} };
+    C.months.filter(x => !x.transfer).forEach(x => { const k = x.code + '|' + x.name; const o = agg[x.dir][k] || (agg[x.dir][k] = { code: x.code, name: x.name, v: 0, n: 0 }); o.v += x.amount; o.n += x.cnt; });
+    const side = (dir, title, color) => {
+      const arr = Object.values(agg[dir]).sort((a, b) => b.v - a.v), tot = arr.reduce((s, x) => s + x.v, 0), mx = arr.length ? arr[0].v : 1;
+      return `<div><div style="font-weight:700;font-size:13px;margin-bottom:4px">${title} <span class="ld-note">합계 ${fmt(tot)}</span></div>
+        <table class="table ld-dense"><thead><tr><th>상대계정</th><th class="num">금액</th><th class="num">비중</th><th class="num">건수</th></tr></thead><tbody>
+        ${arr.slice(0, 12).map(x => `<tr class="ld-click ld-cause" data-dir="${dir}" data-code="${esc(x.code)}" data-name="${esc(x.name)}"><td class="ld-t" title="${esc(x.name)}"><div style="position:relative"><div style="position:absolute;left:0;top:0;bottom:0;width:${(x.v / mx * 100).toFixed(1)}%;background:${color};opacity:.14"></div><span style="position:relative">${esc(x.name)}</span></div></td><td class="num">${fmt(x.v)}</td><td class="num">${tot ? (x.v / tot * 100).toFixed(1) + '%' : '-'}</td><td class="num">${x.n.toLocaleString('ko-KR')}</td></tr>`).join('') || '<tr><td colspan="4" class="ld-note">내역 없음</td></tr>'}
+        ${arr.length > 12 ? `<tr><td class="ld-note">기타 ${arr.length - 12}개 계정</td><td class="num">${fmt(arr.slice(12).reduce((s, x) => s + x.v, 0))}</td><td colspan="2"></td></tr>` : ''}</tbody></table></div>`;
+    };
+    return `<div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">유입·유출 원인 (상대계정별) <span class="ld-note">${CP.stf ? '현금·예금·단기금융상품' : '현금·예금(외화 포함)만'} · 내부 이체 제외 · 계정을 누르면 거래처별 상위 내역</span></h2></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">${side('in', '유입 (무엇으로 들어왔나)', '#16a34a')}${side('out', '유출 (무엇으로 나갔나)', '#dc2626')}</div>
+      <div id="ldCDrill" style="margin-top:10px"></div></div>`;
+  }
+  function bindCause(C) {
+    const host = q('#ldCBody'); if (!host || !C || C.error) return;
+    host.querySelectorAll('.ld-cause').forEach(tr => tr.onclick = () => {
+      const rows = C.partners.filter(x => !x.transfer && x.dir === tr.dataset.dir && x.code === tr.dataset.code).sort((a, b) => b.amount - a.amount);
+      const tot = rows.reduce((s, x) => s + x.amount, 0);
+      q('#ldCDrill').innerHTML = `<div style="font-weight:700;font-size:13px;margin-bottom:4px">${tr.dataset.dir === 'in' ? '유입' : '유출'} · ${esc(tr.dataset.name)} — 거래처별 상위 ${Math.min(rows.length, 12)}곳 <span class="ld-note">(상위 900건 범위)</span></div>
+        <table class="table ld-dense"><thead><tr><th>거래처</th><th class="num">금액</th><th class="num">비중</th><th class="num">건수</th></tr></thead><tbody>${rows.slice(0, 12).map(x => `<tr><td class="ld-t" title="${esc(x.partner)}">${esc(x.partner)}</td><td class="num">${fmt(x.amount)}</td><td class="num">${tot ? (x.amount / tot * 100).toFixed(1) + '%' : '-'}</td><td class="num">${x.cnt.toLocaleString('ko-KR')}</td></tr>`).join('') || '<tr><td colspan="4" class="ld-note">내역 없음</td></tr>'}</tbody></table>`;
+      q('#ldCDrill').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+  }
+
+  function drawCmp(d, C) {
+    const liq = s => s.filter(x => CP.stf ? !/미수/.test(x.account) : !/단기금융|미수/.test(x.account));
+    const A = cmpGroups(liq(d.current)), B = cmpGroups(liq(d.base_snapshot));
+    const totB0 = Object.values(B).reduce((s, g) => s + g.v, 0);
+    let F;
+    if (C && !C.error) {
+      const mm = {}; let tr = 0;
+      C.months.forEach(x => { if (x.transfer) { if (x.dir === 'in') tr += x.amount; return; } const o = mm[x.ym] || (mm[x.ym] = { ym: x.ym, in: 0, out: 0, balance: 0 }); o[x.dir] += x.amount; });
+      let bal = totB0; const months = Object.keys(mm).sort().map(k => { bal += mm[k].in - mm[k].out; mm[k].balance = bal; return mm[k]; });
+      F = { in: months.reduce((s, x) => s + x.in, 0), out: months.reduce((s, x) => s + x.out, 0), transfer: tr, months };
+    } else F = d.flow;
+    if (!F.months.length) F.months = [{ ym: d.date.slice(0, 7), in: 0, out: 0, balance: totB0 }];
     const codes = [...new Set([...Object.keys(A), ...Object.keys(B)])].sort();
     const totA = Object.values(A).reduce((s, g) => s + g.v, 0), totB = Object.values(B).reduce((s, g) => s + g.v, 0);
     const chg = totA - totB, cls = chg >= 0 ? 'pos' : 'neg';
@@ -624,10 +676,14 @@
     const hi = months.reduce((m, x) => (x.balance > m.balance ? x : m), months[0]), lo = months.reduce((m, x) => (x.balance < m.balance ? x : m), months[0]);
     const m = n => `${fmt(Math.abs(n))}원`;
     const insight = [
-      `${d.base} 대비 ${d.date} 현금성 자산은 <b>${m(chg)} ${chg >= 0 ? '증가' : '감소'}</b>했습니다 (${fmt(totB)} → ${fmt(totA)}, ${pctTxt(totA, totB)}).`,
+      `${d.base} 대비 ${d.date} 현금·예금 유동자산은 <b>${m(chg)} ${chg >= 0 ? '증가' : '감소'}</b>했습니다 (${fmt(totB)} → ${fmt(totA)}, ${pctTxt(totA, totB)}).`,
       `그 사이 실제 입금 ${m(F.in)}, 출금 ${m(F.out)}으로 순${net >= 0 ? '유입' : '유출'} ${m(net)}이며, 월평균 ${net >= 0 ? '+' : '−'}${m(net / Math.max(months.length, 1))} 수준입니다. (계좌 간 이체 ${m(F.transfer)} 제외)`,
       ups.length ? `가장 늘어난 곳: ${ups.map(x => `${esc(x.name)} +${fmt(x.a - x.b)}`).join(', ')}` : '',
       downs.length ? `가장 줄어든 곳: ${downs.map(x => `${esc(x.name)} −${fmt(Math.abs(x.a - x.b))}`).join(', ')}` : '',
+      ...(['in', 'out'].map(dir => { if (!C || C.error) return '';
+        const a = {}; C.months.filter(x => !x.transfer && x.dir === dir).forEach(x => { a[x.name] = (a[x.name] || 0) + x.amount; });
+        const top = Object.entries(a).sort((x, y) => y[1] - x[1]).slice(0, 3), tot = Object.values(a).reduce((s, v) => s + v, 0);
+        return top.length ? `${dir === 'in' ? '유입' : '유출'}은 ${top.map(([n, v]) => `${esc(n)} ${fmt(v)}(${(v / tot * 100).toFixed(0)}%)`).join(', ')} 순으로 컸습니다.` : ''; })),
       months.length > 1 ? `월말 잔액이 가장 높았던 달은 ${hi.ym}(${fmt(hi.balance)}), 가장 낮았던 달은 ${lo.ym}(${fmt(lo.balance)})입니다.` : '',
     ].filter(Boolean).map(t => `<li>${t}</li>`).join('');
     const trs = [];
@@ -656,7 +712,9 @@
           <div class="ld-chart" style="height:230px"><canvas id="ldCmpChart"></canvas></div>
           <div class="ld-scroll" style="max-height:230px"><table class="table"><thead><tr><th>월</th><th class="num">입금</th><th class="num">출금</th><th class="num">순증감</th><th class="num">월말 잔액</th></tr></thead>
           <tbody>${months.map(x => `<tr><td>${esc(x.ym)}</td><td class="num">${fmt(x.in)}</td><td class="num">${fmt(x.out)}</td><td class="num ${x.in - x.out >= 0 ? 'pos' : 'neg'}">${fmtSigned(x.in - x.out)}</td><td class="num"><b>${fmt(x.balance)}</b></td></tr>`).join('')}</tbody></table></div></div>
-      </div>`;
+      </div>
+      ${causeHtml(C)}`;
+    bindCause(C);
     if (typeof Chart !== 'undefined') {
       if (state.cmpChart) { state.cmpChart.destroy(); state.cmpChart = null; }
       state.cmpChart = new Chart(q('#ldCmpChart'), {
