@@ -133,9 +133,14 @@
 
   /* ═════════ 1) 오늘의 자금 ═════════ */
   /* 오늘의 자금 상단 요약: 현금 / 예금(외화 포함) / 미수금 / 단기금융상품(계약 정보) + 외화 환율 비교 */
-  function fundSummaryHtml(date, SD, SF, CD) {
-    if (!SD || !SD.days || !SD.days.length) return '';
-    const S = dailySummary(SD);
+  function groupsFromFund(accts) {
+    const gs = [];
+    accts.forEach(a => { const code = String(a.code).split('|')[0]; let g = gs.find(x => x.code === code);
+      if (!g) { g = { code, name: a.account, bal: 0, bank: BANK_RE.test(a.account || '') }; gs.push(g); } g.bal += a.balance; });
+    return { groups: gs.sort((x, y) => x.code.localeCompare(y.code)) };
+  }
+  function fundSummaryHtml(date, S, SF, CD, pending) {
+    if (!S || !S.groups) return '';
     const sum = { cash: 0, dep: 0, fx: 0, stf: 0, recv: 0, bill: 0, other: 0 }, fxCodes = [], otherNames = [];
     S.groups.forEach(g => {
       if (/외화/.test(g.name)) { sum.fx += g.bal; fxCodes.push(g); }
@@ -160,7 +165,7 @@
       }).join('');
       fxVal = sum.fx - book + val;   // 통화별 합계가 장부와 다를 때도 장부 잔액 기준으로 평가차액만 반영
       if (!haveAll && rows.length) fxNote = '마감환율이 없는 통화는 장부금액으로 계산했습니다. 자금일보 하단에서 환율을 입력·저장하세요.';
-    } else if (sum.fx) fxNote = '통화별 외화 잔액이 등록되지 않았습니다(자금일보 하단 “외화 기준 잔액”).';
+    } else if (sum.fx && !pending) fxNote = '통화별 외화 잔액이 등록되지 않았습니다(자금일보 하단 “외화 기준 잔액”).';
     const fxBook = sum.fx, avail = sum.cash + sum.dep + fxBook, availEval = sum.cash + sum.dep + fxVal;   // 가용자금은 재무상태표와 같은 장부 기준, 외화 평가 반영액은 별도 표기
     // 단기금융상품 계약 정보
     const todayS = todayISO();
@@ -171,7 +176,7 @@
     const contractSum = docs.reduce((a, x) => a + (Number(x.investment_amount) || 0), 0);
     const stfRows = docs.map(x => `<tr><td>${esc(x.vendor_name || '-')}</td><td class="ld-t" title="${esc(x.contract_title || '')}">${esc(x.contract_title || '-')}</td><td class="num">${x.investment_amount != null ? fmt(x.investment_amount) : '-'}</td><td class="num">${x.return_rate != null ? esc(x.return_rate) + '%' : '-'}</td><td>${esc((x.contract_end_date || '').slice(2))} ${dd(x.contract_end_date)}</td></tr>`).join('');
     const stfDiff = sum.stf - contractSum;
-    const stfBlock = CD ? `<div class="panel" style="margin:0"><div class="panel-header"><h2 style="font-size:14px">단기금융상품 계약 현황 <span class="ld-note">(계약/증빙관리의 금융상품 · 해지 제외 · 새로 입력하면 자동 반영)</span></h2></div>
+    const stfBlock = pending ? '<p class="ld-note">계약·환율 정보를 불러오는 중…</p>' : CD ? `<div class="panel" style="margin:0"><div class="panel-header"><h2 style="font-size:14px">단기금융상품 계약 현황 <span class="ld-note">(계약/증빙관리의 금융상품 · 해지 제외 · 새로 입력하면 자동 반영)</span></h2></div>
         <div class="ld-scroll"><table class="table ld-dense"><thead><tr><th>금융기관</th><th>상품</th><th class="num">가입금액</th><th class="num">이율</th><th>만기</th></tr></thead>
         <tbody>${stfRows || '<tr><td colspan="5" class="ld-note">등록된 금융상품이 없습니다.</td></tr>'}</tbody>
         <tfoot><tr><td colspan="2"><b>계약 합계</b></td><td class="num"><b>${fmt(contractSum)}</b></td><td colspan="2" class="ld-note">장부 ${fmt(sum.stf)}${Math.abs(stfDiff) >= 1 ? ` · <span class="neg">차이 ${fmtSigned(stfDiff)}</span>` : ' · 일치'}</td></tr></tfoot></table></div></div>`
@@ -191,18 +196,18 @@
       <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:12px;align-items:start">${stfBlock}${fxBlock}</div>`;
   }
 
-  /* 계좌별 잔액: 현금·받을어음은 거래처가 많아 계정당 한 줄로 합치고, 줄을 누르면 거래처별 내역을 펼침 */
+  /* 계좌별 잔액: 모든 계정을 계정당 한 줄로 합치고(거래처가 하나뿐이면 그대로), 줄을 누르면 거래처별 내역을 펼침 */
   function fundAcctRowsHtml(accts) {
     if (!accts.length) return '<tr><td colspan="5" class="ld-note">현금성 계정이 없습니다.</td></tr>';
-    const FOLD = /^현금|받을어음/, row = a => `<td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td>`;
+    const row = a => `<td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td>`;
     const folds = {}, out = []; let seq = 0;
     accts.forEach(a => {
-      if (!FOLD.test(a.account || '')) { out.push(`<tr><td>${esc(a.name)} <span class="ld-note">${esc(a.account || '')}</span></td>${row(a)}</tr>`); return; }
       let f = folds[a.account];
       if (!f) { f = folds[a.account] = { id: 'f' + (++seq), name: a.account, items: [], at: out.length }; out.push(null); }
       f.items.push(a);
     });
     Object.values(folds).forEach(f => {
+      if (f.items.length === 1) { const a = f.items[0]; out[f.at] = `<tr><td>${esc(a.name)} <span class="ld-note">${esc(a.account || '')}</span></td>${row(a)}</tr>`; return; }
       const sum = f.items.reduce((t, a) => ({ prev_balance: t.prev_balance + a.prev_balance, in: t.in + a.in, out: t.out + a.out, balance: t.balance + a.balance }), { prev_balance: 0, in: 0, out: 0, balance: 0 });
       const kids = f.items.filter(a => Math.abs(a.prev_balance) >= 0.5 || a.in || a.out || Math.abs(a.balance) >= 0.5);
       out[f.at] = `<tr class="ld-click" data-fold="${f.id}" style="cursor:pointer;background:var(--bg)"><td><span class="ld-arrow">▸</span> <b>${esc(f.name)}</b> <span class="ld-note">${kids.length}개 거래처 · 누르면 세부내역</span></td>${row(sum)}</tr>`
@@ -215,11 +220,10 @@
     const pane = q('#ldPane-fund');
     pane.innerHTML = '<p class="ld-note">불러오는 중…</p>';
     try {
-      if (!state.status) await loadStatus();
-      const date = dateStr || state.status.voucher_last || todayISO();
-      const [d, SD, SF, CD] = await Promise.all([apiGet({ action: 'fund', date }),
-        apiGet({ action: 'daily', from: date, to: date }).catch(() => null), apiGet({ action: 'fx', from: date, to: date }).catch(() => null),
-        fetch(apiBase() + '/api/contract_docs', { headers: { 'X-HR-Password': hrPassword() } }).then(r => r.ok ? r.json() : null).catch(() => null)]);
+      // 상태 조회를 기다리지 않고 자금 조회와 동시에 실행(날짜를 안 주면 서버가 가장 최근 전표일을 사용)
+      const known = dateStr || (state.status && state.status.voucher_last) || '';
+      const [d] = await Promise.all([apiGet(known ? { action: 'fund', date: known } : { action: 'fund' }),
+        state.status ? null : loadStatus().catch(() => null)]);
       const t = d.total;
       const chg = t.change;
       pane.innerHTML = `
@@ -229,7 +233,7 @@
           <span class="ld-note">전표 반영 기간: ${esc(state.status.voucher_first || '-')} ~ ${esc(state.status.voucher_last || '-')}</span>
         </div>
         ${emptyNotice()}
-        ${fundSummaryHtml(d.date, SD, SF, CD)}
+        <div id="ldFundSum" data-d="${esc(d.date)}">${fundSummaryHtml(d.date, groupsFromFund(d.accounts), null, null, true)}</div>
         <div class="ld-kpis">
           <div class="ld-kpi"><div class="l">현금성 자산 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)}</div></div>
           <div class="ld-kpi"><div class="l">전일 대비</div><div class="v ${chg >= 0 ? 'pos' : 'neg'}">${fmtSigned(chg)}</div><div class="s">${esc(d.date)} (${dow(d.date)})</div></div>
@@ -251,6 +255,10 @@
           <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이</h2></div>
           <div class="ld-chart"><canvas id="ldTrend"></canvas></div>
         </div>`;
+      // 환율·계약 정보는 화면을 먼저 보여 준 뒤 따로 불러와 채움
+      Promise.all([apiGet({ action: 'fx', from: d.date, to: d.date }).catch(() => null),
+        fetch(apiBase() + '/api/contract_docs', { headers: { 'X-HR-Password': hrPassword() } }).then(r => r.ok ? r.json() : null).catch(() => null)])
+        .then(([SF, CD]) => { const h = q('#ldFundSum'); if (h && h.dataset.d === d.date) h.innerHTML = fundSummaryHtml(d.date, groupsFromFund(d.accounts), SF, CD, false); });
       q('#ldFundBody').onclick = ev => {
         const tr = ev.target.closest('tr[data-fold]'); if (!tr) return;
         const open = tr.classList.toggle('open');
