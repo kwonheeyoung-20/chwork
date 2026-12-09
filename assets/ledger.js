@@ -43,6 +43,17 @@
   <style>
     #section-ledger .ld-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px}
     #section-ledger .ld-tab{padding:7px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer}
+    #section-ledger .ld-sumbar{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline;padding:10px 14px;margin:8px 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:14px}
+    #section-ledger .ld-sumbar b{font-size:16px}
+    #section-ledger .ld-onepage{display:grid;grid-template-columns:590px minmax(0,1fr);gap:12px;align-items:start}
+    @media (max-width:1250px){#section-ledger .ld-onepage{grid-template-columns:1fr}}
+    #section-ledger .ld-dense .table th,#section-ledger .ld-dense .table td{padding:4px 6px;font-size:12.5px;white-space:nowrap}
+    #section-ledger .ld-dense td.ld-t{max-width:140px;overflow:hidden;text-overflow:ellipsis}
+    #section-ledger .ld-dense .table tfoot td{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--border)}
+    #section-ledger .ld-fit{max-height:calc(100vh - 330px);min-height:240px;overflow:auto}
+    #section-ledger .ld-grp td{background:var(--bg)}
+    #section-ledger tr.ld-sel td{background:rgba(37,99,235,.12)!important}
+    #section-ledger td.ld-ell{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     #section-ledger .ld-subtab{padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer}
     #section-ledger .ld-subtab.active{background:var(--accent,#1d4ed8);color:#fff;border-color:var(--accent,#1d4ed8)}
     #section-ledger .ld-tab.active{background:var(--text-primary);color:var(--surface);border-color:var(--text-primary)}
@@ -185,86 +196,122 @@
     });
   }
 
-  /* ═════════ 2) 자금일보 ═════════ */
+  /* ═════════ 2) 자금일보 (한 장) ═════════ */
+  const DY = { sel: null, data: null, lines: null };
+  const BANK_RE = /예금|금융상품|적금/;
+
   async function renderDaily(from, to) {
     const pane = q('#ldPane-daily');
     if (!state.status) { try { await loadStatus(); } catch (e) { pane.innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; return; } }
-    const last = state.status.voucher_last || todayISO();
-    to = to || last;
-    from = from || (to.slice(0, 8) + '01');
+    to = to || state.status.voucher_last || todayISO();
+    from = from || to;
+    DY.sel = null;
     pane.innerHTML = `
       <div class="ld-row">
-        <label>시작 <input type="date" id="ldDFrom" value="${esc(from)}"></label>
-        <label>종료 <input type="date" id="ldDTo" value="${esc(to)}"></label>
+        <label>기간 <input type="date" id="ldDFrom" value="${esc(from)}"> ~ <input type="date" id="ldDTo" value="${esc(to)}"></label>
         <button class="secondary" id="ldDGo">조회</button>
-        <button class="secondary" id="ldDCsv" disabled>CSV 내려받기</button>
-        <span class="ld-note">최대 93일. 날짜 줄을 누르면 그날의 입출금 내역이 펼쳐집니다.</span>
+        <button class="secondary" id="ldDCsv" disabled>CSV</button>
+        <span class="ld-note">하루만 보려면 시작·종료를 같게 합니다(최대 93일). 왼쪽 항목을 누르면 오른쪽에 그 항목의 입출금 내역이 보입니다.</span>
       </div>
       <div id="ldDBody"><p class="ld-note">불러오는 중…</p></div>`;
-    q('#ldDGo').onclick = () => renderDaily(q('#ldDFrom').value, q('#ldDTo').value);
+    q('#ldDGo').onclick = () => renderDaily(q('#ldDFrom').value, q('#ldDTo').value || q('#ldDFrom').value);
     try {
-      const d = await apiGet({ action: 'daily', from, to });
-      const days = d.days;
-      const showAll = false;
-      const rows = days.map(x => {
-        const quiet = !x.has_activity;
-        return `<tr class="ld-click ${quiet ? 'ld-quiet' : ''}" data-d="${x.date}" style="${quiet ? 'color:var(--text-muted)' : ''}">
-          <td>${x.date.slice(5)} (${dow(x.date)})</td><td class="num">${fmt(x.prev_balance)}</td>
-          <td class="num">${fmt(x.in)}</td><td class="num">${fmt(x.out)}</td><td class="num">${x.transfer ? fmt(x.transfer) : '-'}</td>
-          <td class="num"><b>${fmt(x.balance)}</b></td></tr>`;
-      }).join('');
-      const sumIn = days.reduce((s, x) => s + x.in, 0), sumOut = days.reduce((s, x) => s + x.out, 0);
-      q('#ldDBody').innerHTML = `
-        <div class="ld-kpis">
-          <div class="ld-kpi"><div class="l">기초 잔액</div><div class="v">${fmt(days[0].prev_balance)}</div></div>
-          <div class="ld-kpi"><div class="l">기간 입금</div><div class="v">${fmt(sumIn)}</div></div>
-          <div class="ld-kpi"><div class="l">기간 출금</div><div class="v">${fmt(sumOut)}</div></div>
-          <div class="ld-kpi"><div class="l">기말 잔액</div><div class="v">${fmt(days[days.length - 1].balance)}</div></div>
-        </div>
-        <div class="panel"><div class="ld-scroll"><table class="table">
-          <thead><tr><th>일자</th><th class="num">전일 잔액</th><th class="num">입금</th><th class="num">출금</th><th class="num">계좌 간 이체</th><th class="num">잔액</th></tr></thead>
-          <tbody id="ldDRows">${rows}</tbody></table></div>
-          <p class="ld-note" style="margin-top:8px">입금·출금은 계좌 간 이체를 뺀 금액입니다. 이체 금액은 참고용으로 따로 표시합니다.</p></div>`;
+      const [d, L] = await Promise.all([apiGet({ action: 'daily', from, to }), apiGet({ action: 'lines', from, to })]);
+      DY.data = dailySummary(d); DY.lines = L; DY.from = from; DY.to = to;
+      drawDaily();
       q('#ldDCsv').disabled = false;
-      q('#ldDCsv').onclick = () => downloadCsv(d);
-      q('#ldDRows').addEventListener('click', ev => {
-        const tr = ev.target.closest('tr.ld-click'); if (!tr) return;
-        toggleDayDetail(tr, d);
-      });
-    } catch (e) {
-      q('#ldDBody').innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`;
-    }
+      q('#ldDCsv').onclick = () => dailyCsv();
+    } catch (e) { q('#ldDBody').innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
   }
 
-  async function toggleDayDetail(tr, daily) {
-    const next = tr.nextElementSibling;
-    if (next && next.classList.contains('ld-detail')) { next.remove(); return; }
-    const date = tr.dataset.d;
-    const det = document.createElement('tr');
-    det.className = 'ld-detail';
-    det.innerHTML = '<td colspan="6">불러오는 중…</td>';
-    tr.after(det);
-    try {
-      const day = daily.days.find(x => x.date === date);
-      const accRows = daily.accounts.map(a => ({ a, v: day.accounts[a.code] })).filter(x => x.v.in || x.v.out)
-        .map(x => `<tr><td>${esc(x.a.name)}</td><td class="num">${fmt(x.v.in)}</td><td class="num">${fmt(x.v.out)}</td><td class="num">${fmt(x.v.balance)}</td></tr>`).join('');
-      const L = await apiGet({ action: 'lines', from: date, to: date });
-      const lines = L.lines.map(l => `<tr><td>${esc(l.voucher_no)}</td><td>${esc(l.account_name)}</td>
-        <td class="num">${l.debit > 0 ? fmt(l.debit) : ''}</td><td class="num">${l.credit > 0 ? fmt(l.credit) : ''}</td>
-        <td>${esc(l.counter || '')}</td><td>${esc(l.partner_name || '')}</td><td>${esc(l.summary || '')}</td></tr>`).join('');
-      det.innerHTML = `<td colspan="6">
-        ${accRows ? `<table class="table" style="margin-bottom:10px"><thead><tr><th>계좌</th><th class="num">입금</th><th class="num">출금</th><th class="num">잔액</th></tr></thead><tbody>${accRows}</tbody></table>` : ''}
-        ${lines ? `<table class="table"><thead><tr><th>전표</th><th>계좌</th><th class="num">입금(차변)</th><th class="num">출금(대변)</th><th>상대 계정</th><th>거래처</th><th>적요</th></tr></thead><tbody>${lines}</tbody></table>` : '<span class="ld-note">이 날은 현금성 계정 거래가 없습니다.</span>'}</td>`;
-    } catch (e) { det.innerHTML = `<td colspan="6" class="ld-warn">${esc(e.message)}</td>`; }
+  // 계정(그룹) → 계좌(거래처) 단위로 전일잔액·증가·감소·잔액 집계
+  function dailySummary(d) {
+    const first = d.days[0], last = d.days[d.days.length - 1];
+    const keys = d.accounts.map(a => {
+      const k = a.code, p = k.indexOf('|');
+      let inn = 0, out = 0; d.days.forEach(x => { inn += x.accounts[k].in; out += x.accounts[k].out; });
+      return { key: k, code: k.slice(0, p), partner: k.slice(p + 1), name: a.name, acctName: a.account, prev: first.accounts[k].balance - first.accounts[k].in + first.accounts[k].out, inn, out, bal: last.accounts[k].balance };
+    });
+    const groups = [];
+    keys.forEach(x => {
+      let g = groups.find(y => y.code === x.code);
+      if (!g) { g = { code: x.code, name: x.acctName, prev: 0, inn: 0, out: 0, bal: 0, rows: [], bank: BANK_RE.test(x.acctName) }; groups.push(g); }
+      g.prev += x.prev; g.inn += x.inn; g.out += x.out; g.bal += x.bal; g.rows.push(x);
+    });
+    groups.sort((a, b) => a.code.localeCompare(b.code));
+    const tot = groups.reduce((t, g) => ({ prev: t.prev + g.prev, inn: t.inn + g.inn, out: t.out + g.out, bal: t.bal + g.bal }), { prev: 0, inn: 0, out: 0, bal: 0 });
+    return { groups, tot, flowIn: d.days.reduce((s, x) => s + x.in, 0), flowOut: d.days.reduce((s, x) => s + x.out, 0), transfer: d.days.reduce((s, x) => s + x.transfer, 0), prev: first.prev_balance, bal: last.balance };
   }
 
-  function downloadCsv(d) {
-    const head = ['일자', '전일잔액', '입금', '출금', '계좌간이체', '잔액'].concat(d.accounts.map(a => a.name + ' 잔액'));
-    const lines = [head].concat(d.days.map(x => [x.date, x.prev_balance, x.in, x.out, x.transfer, x.balance].concat(d.accounts.map(a => x.accounts[a.code].balance))));
-    const csv = '﻿' + lines.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  function lineMatches(l, sel) {
+    if (!sel) return true;
+    if (l.account_code !== sel.code) return false;
+    if (sel.partner === undefined) return true;
+    const nm = l.partner_name || '(거래처 미지정)';
+    return (l.partner_code || '') === sel.partner || (!sel.partner && !l.partner_code) || nm === sel.name;
+  }
+
+  function drawDaily() {
+    const S = DY.data, sel = DY.sel, multi = DY.from !== DY.to;
+    const row = (cls, attrs, label, o, bold) => `<tr class="ld-click ${cls}" ${attrs}><td class="ld-t" title="${label}" style="${bold ? 'font-weight:700;' : 'padding-left:22px;'}">${label}</td><td class="num">${fmt(o.prev)}</td><td class="num">${o.inn ? fmt(o.inn) : ''}</td><td class="num">${o.out ? fmt(o.out) : ''}</td><td class="num"><b>${fmt(o.bal)}</b></td></tr>`;
+    const left = S.groups.map(g => {
+      const gsel = sel && sel.code === g.code && sel.partner === undefined;
+      let h = row('ld-grp' + (gsel ? ' ld-sel' : ''), `data-code="${esc(g.code)}"`, esc(g.name), g, true);
+      if (g.bank) {
+        g.rows.forEach(r => { if (Math.abs(r.prev) < 0.5 && !r.inn && !r.out && Math.abs(r.bal) < 0.5) return;
+          const rs = sel && sel.code === g.code && sel.partner === r.partner;
+          h += row(rs ? 'ld-sel' : '', `data-code="${esc(g.code)}" data-partner="${esc(r.partner)}" data-name="${esc(r.name)}"`, esc(r.name), r, false); });
+      }
+      return h;
+    }).join('');
+    const shown = DY.lines.lines.filter(l => lineMatches(l, sel));
+    let tin = 0, tout = 0;
+    const lrows = shown.map(l => {
+      const tr = l.is_transfer, inn = l.debit > 0 ? l.debit : 0, out = l.credit > 0 ? l.credit : 0;
+      if (!tr) { tin += inn; tout += out; }
+      const summ = /^\((출금|입금)전표 상대계정/.test(l.summary || '') ? (l.counter || '') : (l.summary || '');
+      const acct = l.partner_name || l.account_name;
+      return `<tr style="${tr ? 'color:var(--text-muted)' : ''}">${multi ? `<td>${esc(l.d.slice(5))}</td>` : ''}<td class="ld-t" title="${esc(l.account_name + ' ' + (l.partner_name || ''))}">${esc(acct)}</td><td class="ld-t" title="${esc(l.counter_partner || '')}">${esc(l.counter_partner || '')}</td><td class="ld-t" style="max-width:170px" title="${esc(summ)}">${esc(summ)}${tr ? ' [이체]' : ''}</td><td class="num">${inn ? fmt(inn) : ''}</td><td class="num">${out ? fmt(out) : ''}</td></tr>`;
+    }).join('');
+    const selName = sel ? (sel.name || (S.groups.find(g => g.code === sel.code) || {}).name) : '전체';
+    q('#ldDBody').innerHTML = `
+      <div class="ld-sumbar">
+        <span>전일잔액 <b>${fmt(S.prev)}</b></span><span>입금 <b class="pos">+${fmt(S.flowIn)}</b></span><span>출금 <b class="neg">−${fmt(S.flowOut)}</b></span>
+        <span>잔액 <b>${fmt(S.bal)}</b></span><span class="ld-note">(증감 ${fmtSigned(S.bal - S.prev)}${S.transfer ? ` · 계좌 간 이체 ${fmt(S.transfer)} 제외` : ''})</span>
+      </div>
+      ${emptyNotice()}
+      <div class="ld-onepage">
+        <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">계정·계좌별 증감 <span class="ld-note">(누르면 오른쪽에 내역)</span></h2></div>
+          <div class="ld-scroll ld-fit"><table class="table"><thead><tr><th>계정 / 계좌</th><th class="num">${multi ? '기초잔액' : '전일잔액'}</th><th class="num">증가</th><th class="num">감소</th><th class="num">잔액</th></tr></thead>
+          <tbody id="ldDLeft">${left}</tbody>
+          <tfoot><tr><td><b>합 계</b></td><td class="num"><b>${fmt(S.tot.prev)}</b></td><td class="num"><b>${fmt(S.tot.inn)}</b></td><td class="num"><b>${fmt(S.tot.out)}</b></td><td class="num"><b>${fmt(S.tot.bal)}</b></td></tr></tfoot></table></div>
+        </div>
+        <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">입출금 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
+          <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
+          <tbody>${lrows || `<tr><td colspan="${multi ? 6 : 5}" class="ld-note">이 기간의 입출금 내역이 없습니다.</td></tr>`}</tbody>
+          <tfoot><tr><td colspan="${multi ? 4 : 3}"><b>합 계</b> <span class="ld-note">(계좌 간 이체 제외)</span></td><td class="num"><b>${fmt(tin)}</b></td><td class="num"><b>${fmt(tout)}</b></td></tr></tfoot></table></div>
+          ${DY.lines.truncated ? '<p class="ld-warn" style="margin-top:6px">내역이 1,000건을 넘어 일부만 보입니다. 기간을 줄여 주세요.</p>' : ''}
+        </div>
+      </div>`;
+    q('#ldDLeft').onclick = ev => {
+      const tr = ev.target.closest('tr[data-code]'); if (!tr) return;
+      const code = tr.dataset.code, partner = tr.dataset.partner;
+      const next = { code, partner, name: tr.dataset.name };
+      if (partner === undefined) { delete next.partner; delete next.name; }
+      DY.sel = (sel && sel.code === next.code && sel.partner === next.partner) ? null : next;
+      drawDaily();
+    };
+  }
+
+  function dailyCsv() {
+    const S = DY.data, rows = [['계정/계좌', '기초(전일)잔액', '증가', '감소', '잔액']];
+    S.groups.forEach(g => { rows.push([g.name, g.prev, g.inn, g.out, g.bal]); if (g.bank) g.rows.forEach(r => rows.push(['  ' + r.name, r.prev, r.inn, r.out, r.bal])); });
+    rows.push(['합계', S.tot.prev, S.tot.inn, S.tot.out, S.tot.bal], [], ['일자', '계좌', '상대거래처', '적요', '입금', '출금', '이체']);
+    DY.lines.lines.forEach(l => rows.push([l.d, l.account_name + (l.partner_name ? ' ' + l.partner_name : ''), l.counter_partner || '', l.summary || '', l.debit > 0 ? l.debit : '', l.credit > 0 ? l.credit : '', l.is_transfer ? 'Y' : '']));
+    const csv = '﻿' + rows.map(r => r.map(v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `자금일보_${d.days[0].date}_${d.days[d.days.length - 1].date}.csv`;
+    a.download = `자금일보_${DY.from}${DY.from !== DY.to ? '_' + DY.to : ''}.csv`;
     a.click(); URL.revokeObjectURL(a.href);
   }
 
