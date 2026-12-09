@@ -285,7 +285,7 @@
     q('#ldDGo').onclick = () => renderDaily(q('#ldDFrom').value, q('#ldDTo').value || q('#ldDFrom').value);
     try {
       const [d, L, CB, FX] = await Promise.all([apiGet({ action: 'daily', from, to }), apiGet({ action: 'lines', from, to }),
-        apiGet({ action: 'cashbranch', from, to }).catch(() => null), apiGet({ action: 'fx', from, to }).catch(() => null)]);
+        Promise.resolve(null), apiGet({ action: 'fx', from, to }).catch(() => null)]);   // 지사별 현금 구분은 자료가 명확해질 때까지 사용하지 않음
       DY.data = dailySummary(d); DY.lines = L; DY.from = from; DY.to = to; DY.branch = CB; DY.fx = FX;
       drawDaily();
       q('#ldDCsv').disabled = false;
@@ -504,14 +504,14 @@
     if (!document.getElementById('ldPrintCss')) {
       const st = document.createElement('style'); st.id = 'ldPrintCss';
       st.textContent = `#ldPrintArea{display:none}
-        @media print{ @page{size:A4 landscape;margin:8mm} body>*:not(#ldPrintArea){display:none!important}
+        @media print{ @page{size:A4 portrait;margin:8mm} body>*:not(#ldPrintArea){display:none!important}
           #ldPrintArea,#ldPrintArea *{visibility:visible!important} #ldPrintArea{display:block!important;position:static;width:100%;font-family:inherit;color:#111;font-size:9px;line-height:1.25}
           #ldPrintArea h1{font-size:15px;margin:0 0 2px} #ldPrintArea h2{font-size:10.5px;margin:6px 0 2px;border-bottom:1px solid #444;padding-bottom:1px}
           #ldPrintArea .rp-sub{color:#555;margin-bottom:4px} #ldPrintArea .rp-sum{display:flex;gap:18px;border:1px solid #999;padding:4px 8px;margin:4px 0;font-size:10.5px}
-          #ldPrintArea .rp-grid{display:grid;grid-template-columns:1.05fr 1fr;gap:10px}
+          #ldPrintArea .rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
           #ldPrintArea table{width:100%;border-collapse:collapse} #ldPrintArea th,#ldPrintArea td{border-bottom:1px solid #ccc;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
           #ldPrintArea th{background:#eee;text-align:left} #ldPrintArea .n{text-align:right} #ldPrintArea .g td{background:#f3f3f3;font-weight:700} #ldPrintArea .i td:first-child{padding-left:14px}
-          #ldPrintArea tfoot td{font-weight:700;border-top:1.5px solid #444} #ldPrintArea .rp-foot{margin-top:6px;color:#666;font-size:8px} }`;
+          #ldPrintArea .rp-grid td{max-width:105px} #ldPrintArea tfoot td{font-weight:700;border-top:1.5px solid #444} #ldPrintArea .rp-foot{margin-top:6px;color:#666;font-size:8px} }`;
       document.head.appendChild(st);
     }
     const S = DY.data, multi = DY.from !== DY.to, per = multi ? `${DY.from} ~ ${DY.to}` : DY.to;
@@ -534,15 +534,16 @@
     }
     // 주요 입출금 (이체 제외 상위)
     const real = DY.lines.lines.filter(l => !l.is_transfer);
-    const top = (key, label) => { const arr = real.filter(l => l[key] > 0).sort((a, b) => b[key] - a[key]).slice(0, 8);
+    const top = (key, label) => { const arr = real.filter(l => l[key] > 0).sort((a, b) => b[key] - a[key]).slice(0, 10);
       return `<h2>주요 ${label} (상위 ${arr.length}건)</h2><table><tbody>${arr.map(l => `<tr>${multi ? `<td>${esc(l.d.slice(5))}</td>` : ''}<td>${esc(l.partner_name || l.account_name)}</td><td>${esc(l.counter_partner || lineSumm(l))}</td><td class="n">${n(l[key])}</td></tr>`).join('') || '<tr><td>내역 없음</td></tr>'}</tbody></table>`; };
     let area = document.getElementById('ldPrintArea'); if (area) area.remove();
     area = document.createElement('div'); area.id = 'ldPrintArea';
     area.innerHTML = `<h1>자금일보</h1><div class="rp-sub">㈜창현 · 기준 ${esc(per)} · 단위: 원</div>
       <div class="rp-sum"><span>${multi ? '기초' : '전일'}잔액 <b>${n(S.prev)}</b></span><span>입금 <b>+${n(S.flowIn)}</b></span><span>출금 <b>−${n(S.flowOut)}</b></span><span>잔액 <b>${n(S.bal)}</b></span><span>증감 <b>${sg(S.bal - S.prev)}</b></span>${S.transfer ? `<span>(계좌 간 이체 ${n(S.transfer)} 제외)</span>` : ''}</div>
-      <div class="rp-grid"><div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody><tfoot><tr><td>합 계</td><td class="n">${n(S.tot.prev)}</td><td class="n">${n(S.tot.inn)}</td><td class="n">${n(S.tot.out)}</td><td class="n">${n(S.tot.bal)}</td></tr></tfoot></table></div>
-      <div>${top('debit', '입금')}${top('credit', '출금')}${fxHtml}</div></div>
-      <div class="rp-foot">작성일시 ${new Date().toLocaleString('ko-KR')} · 전표(더존 iCUBE) 기준 · 현금 지사 구분은 거래처·적요 표기로 추정한 값이며, 외화 환차익(손)은 입력한 마감환율 기준 미실현 평가손익입니다.</div>`;
+      <div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody><tfoot><tr><td>합 계</td><td class="n">${n(S.tot.prev)}</td><td class="n">${n(S.tot.inn)}</td><td class="n">${n(S.tot.out)}</td><td class="n">${n(S.tot.bal)}</td></tr></tfoot></table></div>
+      <div class="rp-grid"><div>${top('debit', '입금')}</div><div>${top('credit', '출금')}</div></div>
+      ${fxHtml}
+      <div class="rp-foot">작성일시 ${new Date().toLocaleString('ko-KR')} · 전표(더존 iCUBE) 기준 · 외화 환차익(손)은 입력한 마감환율 기준 미실현 평가손익입니다.</div>`;
     document.body.appendChild(area);
     window.addEventListener('afterprint', () => { const a = document.getElementById('ldPrintArea'); if (a) a.remove(); }, { once: true });
     window.print();
