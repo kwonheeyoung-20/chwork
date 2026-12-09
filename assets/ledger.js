@@ -46,7 +46,8 @@
     #section-ledger .ld-sumbar{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline;padding:10px 14px;margin:8px 0 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:14px}
     #section-ledger .ld-sumbar b{font-size:16px}
     #section-ledger .ld-onepage{display:grid;grid-template-columns:590px minmax(0,1fr);gap:12px;align-items:start}
-    @media (max-width:1250px){#section-ledger .ld-onepage{grid-template-columns:1fr}}
+    #section-ledger .ld-onepage.ld-cmpgrid{grid-template-columns:700px minmax(0,1fr)}
+    @media (max-width:1250px){#section-ledger .ld-onepage,#section-ledger .ld-onepage.ld-cmpgrid{grid-template-columns:1fr}}
     #section-ledger .ld-dense .table th,#section-ledger .ld-dense .table td{padding:4px 6px;font-size:12.5px;white-space:nowrap}
     #section-ledger .ld-dense td.ld-t{max-width:140px;overflow:hidden;text-overflow:ellipsis}
     #section-ledger .ld-dense .table tfoot td{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--border)}
@@ -87,12 +88,14 @@
       <div class="ld-tabs">
         <button class="ld-tab active" data-pane="fund">오늘의 자금</button>
         <button class="ld-tab" data-pane="daily">자금일보</button>
+        <button class="ld-tab" data-pane="cmp">현금 비교</button>
         <button class="ld-tab" data-pane="pl">재무제표</button>
         <button class="ld-tab" data-pane="verify">더존 대조</button>
         <button class="ld-tab" data-pane="data">데이터 관리</button>
       </div>
       <div class="ld-pane active" id="ldPane-fund"></div>
       <div class="ld-pane" id="ldPane-daily"></div>
+      <div class="ld-pane" id="ldPane-cmp"></div>
       <div class="ld-pane" id="ldPane-pl"></div>
       <div class="ld-pane" id="ldPane-verify"></div>
       <div class="ld-pane" id="ldPane-data"></div>
@@ -313,6 +316,129 @@
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     a.download = `자금일보_${DY.from}${DY.from !== DY.to ? '_' + DY.to : ''}.csv`;
     a.click(); URL.revokeObjectURL(a.href);
+  }
+
+  /* ═════════ 현금성 자산 비교 (과거 시점 vs 현재) ═════════ */
+  const CP = { date: null, base: null };
+  function yearAgo(iso) {
+    const y = +iso.slice(0, 4) - 1, m = +iso.slice(5, 7), d = +iso.slice(8, 10);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`;
+  }
+  function shiftDate(iso, months) {
+    const dt = new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1 + months, 1));
+    const last = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+    dt.setUTCDate(Math.min(+iso.slice(8, 10), last));
+    return dt.toISOString().slice(0, 10);
+  }
+  const pctTxt = (a, b) => (!b ? '-' : ((a - b) / Math.abs(b) * 100).toFixed(1) + '%');
+
+  // 계좌 목록 → 계정(그룹) 단위 {code, name, bank, rows:[{key,name,v}], v}
+  function cmpGroups(snap) {
+    const gs = {};
+    snap.forEach(x => {
+      const code = x.code.split('|')[0];
+      const g = gs[code] || (gs[code] = { code, name: x.account, bank: BANK_RE.test(x.account), rows: {}, v: 0 });
+      g.v += x.balance; g.rows[x.code] = { key: x.code, name: x.name, v: x.balance };
+    });
+    return gs;
+  }
+
+  async function renderCmp(date, base) {
+    const pane = q('#ldPane-cmp');
+    if (!state.status) { try { await loadStatus(); } catch (e) { pane.innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; return; } }
+    date = date || CP.date || state.status.voucher_last || todayISO();
+    base = base || CP.base || yearAgo(date);
+    CP.date = date; CP.base = base;
+    const quick = [['1년 전', yearAgo(date)], ['6개월 전', shiftDate(date, -6)], ['3개월 전', shiftDate(date, -3)], ['1개월 전', shiftDate(date, -1)], ['전년 말', `${+date.slice(0, 4) - 1}-12-31`]];
+    pane.innerHTML = `
+      <div class="ld-row">
+        <label>기준일(현재) <input type="date" id="ldCDate" value="${esc(date)}"></label>
+        <label>비교일 <input type="date" id="ldCBase" value="${esc(base)}"></label>
+        <button class="secondary" id="ldCGo">비교</button>
+        ${quick.map(([t, v]) => `<button class="secondary ld-cq" data-v="${v}" style="padding:4px 10px">${t}</button>`).join('')}
+      </div>
+      <div id="ldCBody"><p class="ld-note">불러오는 중…</p></div>`;
+    q('#ldCGo').onclick = () => renderCmp(q('#ldCDate').value, q('#ldCBase').value);
+    pane.querySelectorAll('.ld-cq').forEach(b => { b.onclick = () => renderCmp(q('#ldCDate').value, b.dataset.v); });
+    try {
+      const d = await apiGet({ action: 'cashcmp', date, base });
+      if (!d.base_available) {
+        q('#ldCBody').innerHTML = `<div class="panel"><p class="ld-warn">비교일(${esc(base)})의 자료가 없습니다. 이 시스템의 자료는 ${esc(d.earliest_data || '(기초잔액 없음)')} 기초잔액부터 시작합니다.</p>
+          <p class="ld-note" style="margin-top:6px">${d.earliest_data ? `비교일을 ${esc(d.earliest_data)} 이후로 바꾸거나, ` : ''}더 이전 시점과 비교하려면 그 전년도 말 시산표·거래처원장(기초잔액)과 해당 연도 전표를 올려 주세요.</p>
+          ${d.earliest_data ? `<button class="primary" id="ldCEarliest" style="margin-top:8px">자료 시작일(${esc(d.earliest_data)})과 비교하기</button>` : ''}</div>`;
+        const eb = q('#ldCEarliest'); if (eb) eb.onclick = () => renderCmp(date, d.earliest_data);
+        return;
+      }
+      drawCmp(d);
+    } catch (e) { q('#ldCBody').innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; }
+  }
+
+  function drawCmp(d) {
+    const A = cmpGroups(d.current), B = cmpGroups(d.base_snapshot), F = d.flow;
+    const codes = [...new Set([...Object.keys(A), ...Object.keys(B)])].sort();
+    const totA = Object.values(A).reduce((s, g) => s + g.v, 0), totB = Object.values(B).reduce((s, g) => s + g.v, 0);
+    const chg = totA - totB, cls = chg >= 0 ? 'pos' : 'neg';
+    // 계좌 단위 증감 (은행 계좌 + 현금 등)
+    const items = [];
+    codes.forEach(c => {
+      const ga = A[c], gb = B[c], bank = (ga || gb).bank;
+      if (!bank) { items.push({ name: (ga || gb).name, a: ga ? ga.v : 0, b: gb ? gb.v : 0 }); return; }
+      const keys = new Set([...Object.keys(ga ? ga.rows : {}), ...Object.keys(gb ? gb.rows : {})]);
+      keys.forEach(k => items.push({ name: ((ga && ga.rows[k]) || (gb && gb.rows[k])).name, grp: (ga || gb).name, a: ga && ga.rows[k] ? ga.rows[k].v : 0, b: gb && gb.rows[k] ? gb.rows[k].v : 0 }));
+    });
+    const live = items.filter(x => Math.abs(x.a) >= 0.5 || Math.abs(x.b) >= 0.5);
+    const ups = live.filter(x => x.a - x.b > 0).sort((x, y) => (y.a - y.b) - (x.a - x.b)).slice(0, 3);
+    const downs = live.filter(x => x.a - x.b < 0).sort((x, y) => (x.a - x.b) - (y.a - y.b)).slice(0, 3);
+    const months = F.months, net = F.in - F.out;
+    const hi = months.reduce((m, x) => (x.balance > m.balance ? x : m), months[0]), lo = months.reduce((m, x) => (x.balance < m.balance ? x : m), months[0]);
+    const m = n => `${fmt(Math.abs(n))}원`;
+    const insight = [
+      `${d.base} 대비 ${d.date} 현금성 자산은 <b>${m(chg)} ${chg >= 0 ? '증가' : '감소'}</b>했습니다 (${fmt(totB)} → ${fmt(totA)}, ${pctTxt(totA, totB)}).`,
+      `그 사이 실제 입금 ${m(F.in)}, 출금 ${m(F.out)}으로 순${net >= 0 ? '유입' : '유출'} ${m(net)}이며, 월평균 ${net >= 0 ? '+' : '−'}${m(net / Math.max(months.length, 1))} 수준입니다. (계좌 간 이체 ${m(F.transfer)} 제외)`,
+      ups.length ? `가장 늘어난 곳: ${ups.map(x => `${esc(x.name)} +${fmt(x.a - x.b)}`).join(', ')}` : '',
+      downs.length ? `가장 줄어든 곳: ${downs.map(x => `${esc(x.name)} −${fmt(Math.abs(x.a - x.b))}`).join(', ')}` : '',
+      months.length > 1 ? `월말 잔액이 가장 높았던 달은 ${hi.ym}(${fmt(hi.balance)}), 가장 낮았던 달은 ${lo.ym}(${fmt(lo.balance)})입니다.` : '',
+    ].filter(Boolean).map(t => `<li>${t}</li>`).join('');
+    const trs = [];
+    const line = (label, a, b, o) => { o = o || {}; trs.push(`<tr style="${o.bold ? 'background:var(--bg)' : ''}"><td class="ld-t" style="${o.bold ? 'font-weight:700;' : 'padding-left:22px;'}" title="${esc(label)}">${esc(label)}</td><td class="num">${fmt(b)}</td><td class="num">${fmt(a)}</td><td class="num ${a - b >= 0 ? 'pos' : 'neg'}">${fmtSigned(a - b)}</td><td class="num">${pctTxt(a, b)}</td><td class="num">${totA ? (a / totA * 100).toFixed(1) + '%' : '-'}</td></tr>`); };
+    codes.forEach(c => {
+      const ga = A[c], gb = B[c], g = ga || gb;
+      line(g.name, ga ? ga.v : 0, gb ? gb.v : 0, { bold: true });
+      if (g.bank) {
+        const keys = [...new Set([...Object.keys(ga ? ga.rows : {}), ...Object.keys(gb ? gb.rows : {})])];
+        keys.map(k => ({ k, a: ga && ga.rows[k] ? ga.rows[k].v : 0, b: gb && gb.rows[k] ? gb.rows[k].v : 0, n: ((ga && ga.rows[k]) || (gb && gb.rows[k])).name }))
+          .filter(x => Math.abs(x.a) >= 0.5 || Math.abs(x.b) >= 0.5).sort((x, y) => y.a - x.a).forEach(x => line(x.n, x.a, x.b));
+      }
+    });
+    q('#ldCBody').innerHTML = `
+      <div class="ld-sumbar">
+        <span>${esc(d.base)} <b>${fmt(totB)}</b></span><span>→ ${esc(d.date)} <b>${fmt(totA)}</b></span>
+        <span>증감 <b class="${cls}">${fmtSigned(chg)}</b></span><span>증감률 <b class="${cls}">${pctTxt(totA, totB)}</b></span>
+      </div>
+      <div class="panel"><div class="panel-header"><h2 style="font-size:14px">분석 요약</h2></div><ul style="margin:6px 0 4px 18px;font-size:13px;line-height:1.8">${insight}</ul></div>
+      <div class="ld-onepage ld-cmpgrid">
+        <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">계정·계좌별 비교</h2></div>
+          <div class="ld-scroll ld-fit"><table class="table"><thead><tr><th>계정 / 계좌</th><th class="num">${esc(d.base.slice(2))}</th><th class="num">${esc(d.date.slice(2))}</th><th class="num">증감</th><th class="num">증감률</th><th class="num">구성비</th></tr></thead>
+          <tbody>${trs.join('')}</tbody>
+          <tfoot><tr><td><b>합 계</b></td><td class="num"><b>${fmt(totB)}</b></td><td class="num"><b>${fmt(totA)}</b></td><td class="num"><b>${fmtSigned(chg)}</b></td><td class="num"><b>${pctTxt(totA, totB)}</b></td><td class="num"></td></tr></tfoot></table></div></div>
+        <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">월별 입출금과 월말 잔액</h2></div>
+          <div class="ld-chart" style="height:230px"><canvas id="ldCmpChart"></canvas></div>
+          <div class="ld-scroll" style="max-height:230px"><table class="table"><thead><tr><th>월</th><th class="num">입금</th><th class="num">출금</th><th class="num">순증감</th><th class="num">월말 잔액</th></tr></thead>
+          <tbody>${months.map(x => `<tr><td>${esc(x.ym)}</td><td class="num">${fmt(x.in)}</td><td class="num">${fmt(x.out)}</td><td class="num ${x.in - x.out >= 0 ? 'pos' : 'neg'}">${fmtSigned(x.in - x.out)}</td><td class="num"><b>${fmt(x.balance)}</b></td></tr>`).join('')}</tbody></table></div></div>
+      </div>`;
+    if (typeof Chart !== 'undefined') {
+      if (state.cmpChart) { state.cmpChart.destroy(); state.cmpChart = null; }
+      state.cmpChart = new Chart(q('#ldCmpChart'), {
+        data: { labels: months.map(x => x.ym), datasets: [
+          { type: 'line', label: '월말 잔액', data: months.map(x => x.balance), yAxisID: 'y1', borderColor: '#2563eb', backgroundColor: '#2563eb', tension: 0.15, order: 1 },
+          { type: 'bar', label: '입금', data: months.map(x => x.in), yAxisID: 'y', backgroundColor: 'rgba(22,163,74,0.55)', order: 2 },
+          { type: 'bar', label: '출금', data: months.map(x => -x.out), yAxisID: 'y', backgroundColor: 'rgba(220,38,38,0.55)', order: 3 }] },
+        options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+          scales: { y: { position: 'left', ticks: { callback: v => (v / 100000000).toLocaleString('ko-KR') + '억' } }, y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: v => (v / 100000000).toLocaleString('ko-KR') + '억' } } },
+          plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${fmt(Math.abs(c.parsed.y))}` } } } },
+      });
+    }
   }
 
   /* ═════════ 엑셀 읽기 + 열 매핑 공용 ═════════ */
@@ -1043,7 +1169,7 @@
   }
 
   /* ── 진입 ── */
-  const panes = { fund: () => renderFund(), daily: () => renderDaily(), pl: () => renderPl(), verify: renderVerify, data: renderData };
+  const panes = { fund: () => renderFund(), daily: () => renderDaily(), cmp: () => renderCmp(), pl: () => renderPl(), verify: renderVerify, data: renderData };
   window.initLedger = function () {
     if (!hrPassword()) { q('#ldGate').style.display = ''; q('#ldMain').style.display = 'none'; return; }
     q('#ldGate').style.display = 'none'; q('#ldMain').style.display = '';
