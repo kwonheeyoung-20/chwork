@@ -41,19 +41,19 @@ class SupabaseError(Exception):
         super().__init__(f"Supabase error {status}: {body}")
 
 
-_supabase_conn = None
+import threading
+_tl = threading.local()   # 동시 조회를 위해 스레드마다 연결을 따로 유지(같은 인스턴스 안에서는 재사용)
 _supabase_host = None
 
 
 def _get_supabase_connection():
-    """[속도 개선 테스트] Supabase REST 호출마다 매번 새 TLS 연결을 맺는 대신, 같은
-    서버리스 인스턴스(warm start) 안에서는 연결을 재사용해서 왕복 지연을 줄임."""
-    global _supabase_conn, _supabase_host
+    """Supabase REST 호출마다 새 TLS 연결을 맺지 않도록 스레드별로 연결을 재사용해서 왕복 지연을 줄임."""
+    global _supabase_host
     if _supabase_host is None:
         _supabase_host = urllib.parse.urlsplit(SUPABASE_URL).netloc
-    if _supabase_conn is None:
-        _supabase_conn = http.client.HTTPSConnection(_supabase_host, timeout=15)
-    return _supabase_conn
+    if getattr(_tl, "conn", None) is None:
+        _tl.conn = http.client.HTTPSConnection(_supabase_host, timeout=15)
+    return _tl.conn
 
 
 def rest_request(method, path, body=None, prefer=None):
@@ -66,7 +66,6 @@ def rest_request(method, path, body=None, prefer=None):
     }
     if prefer:
         headers["Prefer"] = prefer
-    global _supabase_conn
     last_error = None
     for attempt in range(2):
         try:
@@ -80,7 +79,7 @@ def rest_request(method, path, body=None, prefer=None):
         except SupabaseError:
             raise
         except Exception as e:
-            _supabase_conn = None
+            _tl.conn = None
             last_error = e
             continue
     raise SupabaseError(0, f"Supabase 연결 실패: {last_error}")
@@ -337,6 +336,16 @@ def fetch_douzone_vouchers(date_from, date_to):
 
 
 # ───────────────────────── 조회 ─────────────────────────
+def _par(*fns):
+    """서로 의존하지 않는 DB 조회를 동시에 실행 (순차 왕복 지연 제거). 결과는 넘긴 순서대로."""
+    from concurrent.futures import ThreadPoolExecutor
+    if len(fns) == 1:
+        return [fns[0]()]
+    with ThreadPoolExecutor(max_workers=min(len(fns), 8)) as ex:
+        futs = [ex.submit(f) for f in fns]
+        return [f.result() for f in futs]
+
+
 def balances_asof(day, cash_only=True):
     """day 마감 시점의 계정별 잔액 {code: (name, ending)}"""
     rows = rpc("ledger_trial_balance", {"p_to": day.isoformat(), "p_cash_only": cash_only})
@@ -344,30 +353,22 @@ def balances_asof(day, cash_only=True):
 
 
 def action_status():
-    uploads = rest_request(
-        "GET", "ledger_uploads?select=*&order=created_at.desc&limit=30"
-    ) or []
-    opening = rest_request(
-        "GET", "ledger_opening?select=as_of_date&order=as_of_date.desc&limit=1"
-    ) or []
-    last_v = rest_request(
-        "GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.desc&limit=1"
-    ) or []
-    first_v = rest_request(
-        "GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.asc&limit=1"
-    ) or []
-    accts = rest_request("GET", "ledger_accounts?select=account_code,is_cash") or []
-    try:
-        pl = rest_request(
-            "GET", "ledger_pl_lines?select=kind,fiscal_year&row_no=eq.1&period_no=eq.0&order=fiscal_year.desc") or []
-    except SupabaseError:
-        pl = []  # 130 SQL 실행 전
-    try:
-        po = rest_request(
-            "GET", "ledger_partner_opening?select=as_of_date&order=as_of_date.desc&limit=1") or []
-        partner_as_of = po[0]["as_of_date"] if po else None
-    except SupabaseError:
-        partner_as_of = None  # 129 SQL 실행 전
+    def optional(path):
+        try:
+            return rest_request("GET", path) or []
+        except SupabaseError:
+            return None  # 129·130 SQL 실행 전
+    uploads, opening, last_v, first_v, accts, pl, po = _par(
+        lambda: rest_request("GET", "ledger_uploads?select=*&order=created_at.desc&limit=30") or [],
+        lambda: rest_request("GET", "ledger_opening?select=as_of_date&order=as_of_date.desc&limit=1") or [],
+        lambda: rest_request("GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.desc&limit=1") or [],
+        lambda: rest_request("GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.asc&limit=1") or [],
+        lambda: rest_request("GET", "ledger_accounts?select=account_code,is_cash") or [],
+        lambda: optional("ledger_pl_lines?select=kind,fiscal_year&row_no=eq.1&period_no=eq.0&order=fiscal_year.desc"),
+        lambda: optional("ledger_partner_opening?select=as_of_date&order=as_of_date.desc&limit=1"),
+    )
+    pl = pl or []
+    partner_as_of = po[0]["as_of_date"] if po else None
     return {
         "ok": True,
         "uploads": uploads,
@@ -384,7 +385,18 @@ def action_status():
 
 def build_daily(date_from, date_to):
     """기간 내 일별 자금 흐름(계좌=계정+거래처 단위). 반환: (accounts, days)"""
-    start = rpc("ledger_cash_partner_balance", {"p_to": (date_from - datetime.timedelta(days=1)).isoformat()})
+    # Supabase는 한 번에 1000행까지만 돌려주므로 15일씩 나눠서 조회 — 시작잔액·일별·이체 조회를 모두 동시에 실행
+    chunks, cur = [], date_from
+    while cur <= date_to:
+        end = min(cur + datetime.timedelta(days=14), date_to)
+        chunks.append((cur, end))
+        cur = end + datetime.timedelta(days=1)
+    res = _par(
+        lambda: rpc("ledger_cash_partner_balance", {"p_to": (date_from - datetime.timedelta(days=1)).isoformat()}),
+        lambda: rpc("ledger_cash_transfers", {"p_from": date_from.isoformat(), "p_to": date_to.isoformat()}),
+        *[(lambda c=c: rpc("ledger_cash_daily_p", {"p_from": c[0].isoformat(), "p_to": c[1].isoformat()})) for c in chunks])
+    start, trows = res[0], res[1]
+    daily = [r for part in res[2:] for r in part]
     names, subs, running = {}, {}, {}
     for r in start:
         k = f"{r['account_code']}|{r['partner_code']}"
@@ -392,15 +404,7 @@ def build_daily(date_from, date_to):
         subs[k] = r.get("account_name") or r["account_code"]
         running[k] = num(r["ending"])
 
-    # Supabase는 한 번에 1000행까지만 돌려주므로 15일씩 나눠서 조회
-    daily = []
-    cur = date_from
-    while cur <= date_to:
-        end = min(cur + datetime.timedelta(days=14), date_to)
-        daily += rpc("ledger_cash_daily_p", {"p_from": cur.isoformat(), "p_to": end.isoformat()})
-        cur = end + datetime.timedelta(days=1)
-    transfers = {r["d"]: num(r["amount"]) for r in rpc(
-        "ledger_cash_transfers", {"p_from": date_from.isoformat(), "p_to": date_to.isoformat()})}
+    transfers = {r["d"]: num(r["amount"]) for r in trows}
 
     by_day = {}
     for r in daily:
@@ -447,9 +451,18 @@ def build_daily(date_from, date_to):
 
 
 def action_fund(qs):
-    day = parse_date(qs.get("date", [""])[0] or datetime.date.today().isoformat())
+    dstr = qs.get("date", [""])[0]
+    if not dstr:  # 날짜를 안 주면 전표가 있는 가장 최근 날짜 (화면이 상태 조회를 기다릴 필요가 없게)
+        lv = rest_request("GET", "ledger_vouchers?select=voucher_date&committed=eq.true&order=voucher_date.desc&limit=1") or []
+        dstr = lv[0]["voucher_date"] if lv else datetime.date.today().isoformat()
+    day = parse_date(dstr)
     month_start = day.replace(day=1)
-    accounts, days = build_daily(month_start, day)
+    trend_from = day - datetime.timedelta(days=89)
+    (accounts, days), start_bal, tot, trs_rows = _par(
+        lambda: build_daily(month_start, day),
+        lambda: balances_asof(trend_from - datetime.timedelta(days=1)),
+        lambda: rpc("ledger_cash_daily_total", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()}),
+        lambda: rpc("ledger_cash_transfers", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()}))
     if not days:
         raise BadRequest("조회 기간이 올바르지 않습니다.")
     today = days[-1]
@@ -467,11 +480,8 @@ def action_fund(qs):
     month_open = days[0]["prev_balance"]
 
     # 최근 90일 추이(합계 잔액)
-    trend_from = day - datetime.timedelta(days=89)
-    start_total = sum(v for _, v in balances_asof(trend_from - datetime.timedelta(days=1)).values())
-    tot = rpc("ledger_cash_daily_total", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()})
-    trs = {r["d"]: num(r["amount"]) for r in rpc(
-        "ledger_cash_transfers", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()})}
+    start_total = sum(v for _, v in start_bal.values())
+    trs = {r["d"]: num(r["amount"]) for r in trs_rows}
     tmap = {r["d"]: (num(r["debit"]), num(r["credit"])) for r in tot}
     trend = []
     bal = start_total
@@ -648,10 +658,11 @@ def action_fx(qs):
     """외화보통예금 통화별 잔액: 등록한 기준 잔액 + 전표 적요(USD n * 환율) 자동 반영. ?from=&to="""
     to = parse_date(qs.get("to", [""])[0], "to")
     frm = parse_date(qs.get("from", [""])[0] or to.isoformat(), "from")
-    accts = rest_request("GET", "ledger_accounts?select=account_code,account_name&is_cash=eq.true") or []
+    accts, anchors, rates_all = _par(
+        lambda: rest_request("GET", "ledger_accounts?select=account_code,account_name&is_cash=eq.true") or [],
+        lambda: rest_request("GET", "ledger_fx_anchor?select=as_of_date,currency,fx_amount,krw_amount&order=as_of_date.desc,currency.asc") or [],
+        lambda: rest_request("GET", f"ledger_fx_rate?select=rate_date,currency,rate&rate_date=lte.{to.isoformat()}&order=rate_date.desc") or [])
     codes = [a["account_code"] for a in accts if "외화" in (a.get("account_name") or "")] or ["10600"]
-    anchors = rest_request("GET", "ledger_fx_anchor?select=as_of_date,currency,fx_amount,krw_amount&order=as_of_date.desc,currency.asc") or []
-    rates_all = rest_request("GET", f"ledger_fx_rate?select=rate_date,currency,rate&rate_date=lte.{to.isoformat()}&order=rate_date.desc") or []
     rates = {}
     for r in rates_all:
         rates.setdefault(r["currency"], {"date": r["rate_date"], "rate": num(r["rate"])})
@@ -746,6 +757,79 @@ def post_fx_rate_save(body):
     rest_request("POST", "ledger_fx_rate?on_conflict=rate_date,currency", body=payload,
                  prefer="resolution=merge-duplicates,return=minimal")
     return {"ok": True, "rows": len(payload)}
+
+
+def _liquid_codes(include_stf):
+    accts = rest_request("GET", "ledger_accounts?select=account_code,account_name&is_cash=eq.true") or []
+    out = []
+    for a in accts:
+        nm = a.get("account_name") or ""
+        if "미수" in nm:
+            continue
+        if "단기금융" in nm and not include_stf:
+            continue
+        out.append(a["account_code"])
+    return out
+
+
+def action_cash_counter(qs):
+    """현금·예금(유동) 유입·유출 원인: 기간(base 다음날 ~ date)의 상대계정별 월별 합계 + 상대계정·거래처별 합계"""
+    day = parse_date(qs.get("date", [""])[0] or datetime.date.today().isoformat(), "date")
+    base = parse_date(qs.get("base", [""])[0], "base")
+    if base >= day:
+        raise BadRequest("비교일은 기준일보다 앞서야 합니다.")
+    if (day - base).days > 1100:
+        raise BadRequest("비교 기간은 최대 3년까지입니다.")
+    stf = qs.get("stf", ["0"])[0] == "1"
+    codes = _liquid_codes(stf)
+    start = (base + datetime.timedelta(days=1)).isoformat()
+    args = {"p_from": start, "p_to": day.isoformat(), "p_codes": ",".join(codes)}
+    months = rpc("ledger_cash_counter", dict(args, p_by="month"))
+    partners = rpc("ledger_cash_counter", dict(args, p_by="partner"))
+    def clean(rows):
+        return [{"ym": r.get("ym"), "code": r.get("counter_code") or "", "name": r.get("counter_name") or "", "dir": r["dir"],
+                 "partner": r.get("partner_name"), "amount": num(r["amount"]), "cnt": int(r.get("cnt") or 0),
+                 "transfer": bool(r.get("is_transfer"))} for r in rows]
+    return {"ok": True, "codes": codes, "stf": stf, "months": clean(months), "partners": clean(partners)}
+
+
+def action_fxrate(qs):
+    """한국수출입은행 환율(매매기준율) 자동 조회. 환경변수 KOREAEXIM_API_KEY가 없거나 실패하면 available=false (수동 입력으로 대체)."""
+    day = parse_date(qs.get("date", [""])[0] or datetime.date.today().isoformat(), "date")
+    key = os.environ.get("KOREAEXIM_API_KEY", "").strip()
+    if not key:
+        return {"ok": True, "available": False, "message": "환율 자동 조회용 인증키(KOREAEXIM_API_KEY)가 등록되지 않았습니다. 환율을 직접 입력해 주세요."}
+    for back in range(0, 8):   # 주말·공휴일·오전 11시 이전에는 자료가 없어 직전 영업일로 거슬러 올라감
+        d = day - datetime.timedelta(days=back)
+        url = ("https://oapi.koreaexim.go.kr/site/program/financial/exchangeJSON?authkey="
+               + urllib.parse.quote(key) + "&searchdate=" + d.strftime("%Y%m%d") + "&data=AP01")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "chwork"}), timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as exc:
+            return {"ok": True, "available": False, "message": f"환율 조회에 실패했습니다({type(exc).__name__}). 환율을 직접 입력해 주세요."}
+        if not isinstance(data, list) or not data:
+            continue
+        if data[0].get("result") not in (None, 1, "1"):
+            code = str(data[0].get("result"))
+            msg = {"3": "인증키가 올바르지 않거나 만료되었습니다.", "4": "일일 조회 한도를 넘었습니다."}.get(code, "환율 조회 결과가 올바르지 않습니다.")
+            return {"ok": True, "available": False, "message": msg + " 환율을 직접 입력해 주세요."}
+        rates = {}
+        for it in data:
+            unit = str(it.get("cur_unit") or "")
+            m = re.match(r"^([A-Z]{3})(?:\((\d+)\))?$", unit)
+            if not m:
+                continue
+            try:
+                val = float(str(it.get("deal_bas_r") or "").replace(",", ""))
+            except ValueError:
+                continue
+            if val > 0:
+                rates[m.group(1)] = val / (int(m.group(2)) if m.group(2) else 1)
+        if rates:
+            return {"ok": True, "available": True, "date": d.isoformat(), "requested": day.isoformat(), "rates": rates,
+                    "source": "한국수출입은행 매매기준율"}
+    return {"ok": True, "available": False, "message": "최근 영업일 환율 자료를 찾지 못했습니다. 환율을 직접 입력해 주세요."}
 
 
 def action_daily(qs):
@@ -1309,6 +1393,8 @@ class handler(BaseHTTPRequestHandler):
             msg = exc.body
             if "source" in str(msg) and "ledger_uploads" in str(msg):
                 msg = "DB에 128_ledger_upload_source.sql을 먼저 실행해 주세요."
+            elif "ledger_cash_counter" in str(msg):
+                msg = "DB에 135_ledger_cash_counter.sql을 먼저 실행해 주세요."
             elif "ledger_fx_anchor" in str(msg) or "ledger_fx_rate" in str(msg):
                 msg = "DB에 134_ledger_fx.sql을 먼저 실행해 주세요."
             elif "ledger_pl_monthly" in str(msg):
@@ -1340,6 +1426,8 @@ class handler(BaseHTTPRequestHandler):
                 "cashcmp": lambda: action_cash_compare(qs),
                 "cashbranch": lambda: action_cash_branch(qs),
                 "fx": lambda: action_fx(qs),
+                "cashcounter": lambda: action_cash_counter(qs),
+                "fxrate": lambda: action_fxrate(qs),
             }.get(action)
             if not fn:
                 return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
