@@ -189,6 +189,26 @@
       <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:12px;align-items:start">${stfBlock}${fxBlock}</div>`;
   }
 
+  /* 계좌별 잔액: 현금·받을어음은 거래처가 많아 계정당 한 줄로 합치고, 줄을 누르면 거래처별 내역을 펼침 */
+  function fundAcctRowsHtml(accts) {
+    if (!accts.length) return '<tr><td colspan="5" class="ld-note">현금성 계정이 없습니다.</td></tr>';
+    const FOLD = /^현금|받을어음/, row = a => `<td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td>`;
+    const folds = {}, out = []; let seq = 0;
+    accts.forEach(a => {
+      if (!FOLD.test(a.account || '')) { out.push(`<tr><td>${esc(a.name)} <span class="ld-note">${esc(a.account || '')}</span></td>${row(a)}</tr>`); return; }
+      let f = folds[a.account];
+      if (!f) { f = folds[a.account] = { id: 'f' + (++seq), name: a.account, items: [], at: out.length }; out.push(null); }
+      f.items.push(a);
+    });
+    Object.values(folds).forEach(f => {
+      const sum = f.items.reduce((t, a) => ({ prev_balance: t.prev_balance + a.prev_balance, in: t.in + a.in, out: t.out + a.out, balance: t.balance + a.balance }), { prev_balance: 0, in: 0, out: 0, balance: 0 });
+      const kids = f.items.filter(a => Math.abs(a.prev_balance) >= 0.5 || a.in || a.out || Math.abs(a.balance) >= 0.5);
+      out[f.at] = `<tr class="ld-click" data-fold="${f.id}" style="cursor:pointer;background:var(--bg)"><td><span class="ld-arrow">▸</span> <b>${esc(f.name)}</b> <span class="ld-note">${kids.length}개 거래처 · 누르면 세부내역</span></td>${row(sum)}</tr>`
+        + kids.map(a => `<tr data-child="${f.id}" style="display:none"><td style="padding-left:26px">${esc(a.name)}</td>${row(a)}</tr>`).join('');
+    });
+    return out.join('');
+  }
+
   async function renderFund(dateStr) {
     const pane = q('#ldPane-fund');
     pane.innerHTML = '<p class="ld-note">불러오는 중…</p>';
@@ -220,7 +240,7 @@
           <div class="panel-header"><h2 style="font-size:15px">계좌별 잔액</h2></div>
           <div class="table-wrap"><table class="table">
             <thead><tr><th>계좌(거래처)</th><th class="num">전일 잔액</th><th class="num">입금</th><th class="num">출금</th><th class="num">잔액</th></tr></thead>
-            <tbody>${d.accounts.map(a => `<tr><td>${esc(a.name)} <span class="ld-note">${esc(a.account || '')}</span></td><td class="num">${fmt(a.prev_balance)}</td><td class="num">${fmt(a.in)}</td><td class="num">${fmt(a.out)}</td><td class="num"><b>${fmt(a.balance)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="ld-note">현금성 계정이 없습니다.</td></tr>'}
+            <tbody id="ldFundBody">${fundAcctRowsHtml(d.accounts)}
             <tr><td><b>합계</b></td><td class="num"><b>${fmt(t.prev_balance)}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.in, 0))}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.out, 0))}</b></td><td class="num"><b>${fmt(t.balance)}</b></td></tr>
             </tbody></table></div>
           <p class="ld-note" style="margin-top:8px">계좌별 입금·출금에는 계좌 간 이체가 포함됩니다. 위 요약 숫자에서는 이체를 뺀 실제 입출금만 보여 줍니다.</p>
@@ -229,6 +249,12 @@
           <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이</h2></div>
           <div class="ld-chart"><canvas id="ldTrend"></canvas></div>
         </div>`;
+      q('#ldFundBody').onclick = ev => {
+        const tr = ev.target.closest('tr[data-fold]'); if (!tr) return;
+        const open = tr.classList.toggle('open');
+        tr.querySelector('.ld-arrow').textContent = open ? '▾' : '▸';
+        q('#ldFundBody').querySelectorAll(`tr[data-child="${tr.dataset.fold}"]`).forEach(r => { r.style.display = open ? '' : 'none'; });
+      };
       q('#ldFundGo').onclick = () => renderFund(q('#ldFundDate').value);
       q('#ldFundDate').onkeydown = e => { if (e.key === 'Enter') renderFund(q('#ldFundDate').value); };
       drawTrend(d.trend);
