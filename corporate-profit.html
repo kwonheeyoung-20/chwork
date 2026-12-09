@@ -107,12 +107,12 @@
       </header>
 
       <div class="tabs" id="mainSectionTabBar" style="padding:0 28px; margin-top:10px; display:flex; align-items:center; gap:8px;">
-        <button class="tab-btn active" data-section="monthly_closing" onclick="switchMainSection('monthly_closing')">월결산서</button>
+        <button class="tab-btn active" data-section="ledger" onclick="switchMainSection('ledger')">자금현황</button>
+        <button class="tab-btn" data-section="monthly_closing" onclick="switchMainSection('monthly_closing')">월결산서</button>
         <button class="tab-btn" data-section="branch_profit" onclick="switchMainSection('branch_profit')">지사별손익자료</button>
-        <button class="tab-btn" data-section="ledger" onclick="switchMainSection('ledger')">자금현황(전표)</button>
       </div>
 
-      <div id="section-ledger" class="main-section" style="display:none;"></div>
+      <div id="section-ledger" class="main-section"></div>
 
       <div id="section-branch_profit" class="main-section" style="display:none;">
       <div class="content">
@@ -227,7 +227,7 @@
       </div>
       </div>
 
-      <div id="section-monthly_closing" class="main-section">
+      <div id="section-monthly_closing" class="main-section" style="display:none;">
         <div class="content">
           <div class="panel">
             <div class="panel-header"><h2 style="font-size:16px; margin-bottom:12px;">📋 월결산서 생성</h2></div>
@@ -413,5 +413,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="assets/ledger_core.js"></script>
   <script src="assets/ledger.js"></script>
+  <script>switchMainSection('ledger');</script>
 </body>
 </html>
