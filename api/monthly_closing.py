@@ -132,6 +132,23 @@ def storage_sign_url(path, expires_in=3600):
         return None
 
 
+def _summary_path(storage_path):
+    """확정본 엑셀(xxx.xlsx)과 짝이 되는 인쇄용 요약 파일 경로(xxx.summary.json)."""
+    base = storage_path[:-5] if str(storage_path).endswith(".xlsx") else str(storage_path)
+    return base + ".summary.json"
+
+
+def _read_saved_summary(storage_path):
+    url = storage_sign_url(_summary_path(storage_path))
+    if not url:
+        return None
+    try:
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            return json.loads(resp.read())
+    except Exception:
+        return None
+
+
 def _cors_headers():
     return {
         "Access-Control-Allow-Origin": "*",
@@ -336,6 +353,14 @@ def fetch_douzone_vouchers(date_from, date_to):
 
 
 # ───────────────────────── 조회 ─────────────────────────
+CLAIM_RE = re.compile(r"미수|받을어음")
+
+
+def _is_claim(name):
+    """받을어음·미수금 등 채권 계정: 현금성으로 지정돼 있어도 자금(유동) 합계·입출금에서는 뺀다"""
+    return bool(CLAIM_RE.search(name or ""))
+
+
 def _par(*fns):
     """서로 의존하지 않는 DB 조회를 동시에 실행 (순차 왕복 지연 제거). 결과는 넘긴 순서대로."""
     from concurrent.futures import ThreadPoolExecutor
@@ -414,19 +439,21 @@ def build_daily(date_from, date_to):
         running.setdefault(k, 0.0)
         by_day.setdefault(r["d"], {})[k] = (num(r["debit"]), num(r["credit"]))
     keys = sorted(running)
+    liq_keys = [k for k in keys if not _is_claim(subs.get(k))]
 
     days = []
     d = date_from
     while d <= date_to:
         key = d.isoformat()
-        prev_total = sum(running.values())
+        prev_total = sum(running[k] for k in liq_keys)
         gross_in = gross_out = 0.0
         per = {}
         for k in keys:
             dr, cr = by_day.get(key, {}).get(k, (0.0, 0.0))
             running[k] += dr - cr
-            gross_in += dr
-            gross_out += cr
+            if not _is_claim(subs.get(k)):
+                gross_in += dr
+                gross_out += cr
             per[k] = {"in": dr, "out": cr, "balance": running[k]}
         tr = transfers.get(key, 0.0)
         days.append({
@@ -435,7 +462,7 @@ def build_daily(date_from, date_to):
             "in": gross_in - tr,
             "out": gross_out - tr,
             "transfer": tr,
-            "balance": sum(running.values()),
+            "balance": sum(running[k] for k in liq_keys),
             "accounts": per,
             "has_activity": key in by_day,
         })
@@ -480,7 +507,7 @@ def action_fund(qs):
     month_open = days[0]["prev_balance"]
 
     # 최근 90일 추이(합계 잔액)
-    start_total = sum(v for _, v in start_bal.values())
+    start_total = sum(v for n, v in start_bal.values() if not _is_claim(n))
     trs = {r["d"]: num(r["amount"]) for r in trs_rows}
     tmap = {r["d"]: (num(r["debit"]), num(r["credit"])) for r in tot}
     trend = []
@@ -547,7 +574,7 @@ def action_cash_compare(qs):
         cur = end + datetime.timedelta(days=1)
     tmap = {r["d"]: (num(r["debit"]), num(r["credit"])) for r in tot}
     tr = {r["d"]: num(r["amount"]) for r in trs}
-    bal = sum(x["balance"] for x in out["base_snapshot"])
+    bal = sum(x["balance"] for x in out["base_snapshot"] if not _is_claim(x["account"]))
     months, d = {}, start
     tin = tout = ttr = 0.0
     while d <= day:
@@ -1197,6 +1224,14 @@ class handler(BaseHTTPRequestHandler):
                 ) or []
                 if not rows:
                     return self._json(404, {"ok": False, "message": "해당 월의 저장된 보고서가 없습니다."})
+                if qs.get("summary", ["0"])[0] == "1":
+                    saved = _read_saved_summary(rows[0]["storage_path"])
+                    return self._json(200, {
+                        "ok": True,
+                        "summary": saved,
+                        "base_date": rows[0].get("base_date"),
+                        "prepared_date": rows[0].get("prepared_date"),
+                    })
                 signed = storage_sign_url(rows[0]["storage_path"])
                 if not signed:
                     return self._json(500, {"ok": False, "message": "다운로드 링크 생성 실패"})
@@ -1362,8 +1397,27 @@ class handler(BaseHTTPRequestHandler):
             )
             if old_storage_path and old_storage_path != storage_path:
                 storage_delete(old_storage_path)
+                try:
+                    storage_delete(_summary_path(old_storage_path))
+                except Exception:
+                    pass
         except Exception as exc:
             save_warning = f"파일은 생성됐지만 목록 확정 저장에 실패했습니다: {exc}"
+
+        # 보고서 인쇄용 요약(손익·재무상태·월별 추이)을 확정본과 함께 저장 → 나중에 목록에서 다시 인쇄할 수 있음
+        if not save_warning:
+            try:
+                storage_upload(
+                    _summary_path(storage_path),
+                    json.dumps({
+                        "full_summary": full_summary,
+                        "base_date": base_date.isoformat(),
+                        "prepared_date": (prepared_date or datetime.date.today()).isoformat(),
+                    }, ensure_ascii=False).encode("utf-8"),
+                    "application/json",
+                )
+            except Exception as exc:
+                save_warning = f"확정은 됐지만 보고서 인쇄 자료 저장에 실패했습니다: {exc}"
 
         result = {
             "ok": True,
