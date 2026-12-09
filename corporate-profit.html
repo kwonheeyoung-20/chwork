@@ -109,123 +109,9 @@
       <div class="tabs" id="mainSectionTabBar" style="padding:0 28px; margin-top:10px; display:flex; align-items:center; gap:8px;">
         <button class="tab-btn active" data-section="ledger" onclick="switchMainSection('ledger')">자금현황</button>
         <button class="tab-btn" data-section="monthly_closing" onclick="switchMainSection('monthly_closing')">월결산서</button>
-        <button class="tab-btn" data-section="branch_profit" onclick="switchMainSection('branch_profit')">지사별손익자료</button>
       </div>
 
       <div id="section-ledger" class="main-section"></div>
-
-      <div id="section-branch_profit" class="main-section" style="display:none;">
-      <div class="content">
-        <div class="panel">
-          <div class="panel-header"><h2 style="font-size:16px; margin-bottom:12px;">📤 파일 업로드</h2></div>
-          <p style="font-size:12px; color:var(--text-muted); margin:-6px 0 12px;">회계 원장(ACA0090)·합계잔액시산표(ACB0021) 엑셀을 업로드하면 손익/재무 현황을 자동 분석합니다.</p>
-          <div class="upload-grid">
-            <label class="upload-card" for="glFile">
-              <strong>ACA0090 원장 (필수)</strong>
-              <span>총계정원장 엑셀 파일</span>
-              <span class="file-name"></span>
-              <input type="file" id="glFile" accept=".xlsx,.xls">
-            </label>
-            <label class="upload-card" for="tbFile">
-              <strong>ACB0021 합계잔액시산표 (필수)</strong>
-              <span>시산표 엑셀 파일</span>
-              <span class="file-name"></span>
-              <input type="file" id="tbFile" accept=".xlsx,.xls">
-            </label>
-            <label class="upload-card" for="deptFile">
-              <strong>부서(지점)별 자료 (선택)</strong>
-              <span>지점별 매출/비용 비교가 필요할 때</span>
-              <span class="file-name"></span>
-              <input type="file" id="deptFile" accept=".xlsx,.xls">
-            </label>
-            <label class="upload-card" for="extraFile">
-              <strong>기타 참고자료 (선택)</strong>
-              <span>추가로 반영할 자료</span>
-              <span class="file-name"></span>
-              <input type="file" id="extraFile" accept=".xlsx,.xls">
-            </label>
-          </div>
-          <button class="primary" id="analyzeBtn" onclick="runAnalyze()">분석 실행</button>
-          <div class="status" id="status"></div>
-        </div>
-
-        <div id="result" class="hidden" style="display:flex; flex-direction:column; gap:18px;">
-          <div class="kpi-grid">
-            <div class="kpi-card"><div class="kpi-label">매출액</div><div class="kpi-value" id="kSales">-</div></div>
-            <div class="kpi-card"><div class="kpi-label">영업이익</div><div class="kpi-value" id="kOp">-</div></div>
-            <div class="kpi-card"><div class="kpi-label">영업이익률</div><div class="kpi-value" id="kMargin">-</div></div>
-            <div class="kpi-card"><div class="kpi-label">비용률</div><div class="kpi-value" id="kCost">-</div></div>
-          </div>
-
-          <div style="display:flex; gap:10px;">
-            <a id="downloadBtn" class="secondary disabled" href="#">📥 엑셀 다운로드</a>
-            <button id="pdfBtn" class="secondary">📄 PDF 다운로드</button>
-          </div>
-
-          <div class="tabs" id="profitTabBar">
-            <button class="tab-btn active" data-tab="summary" onclick="switchTab('summary')">요약</button>
-            <button class="tab-btn" data-tab="branch" onclick="switchTab('branch')">지점별</button>
-            <button class="tab-btn" data-tab="cost" onclick="switchTab('cost')">비용분석</button>
-            <button class="tab-btn" data-tab="trend" onclick="switchTab('trend')">추세분석</button>
-          </div>
-
-          <div class="tab-content active" id="tab-summary">
-            <div class="panel">
-              <div class="panel-header"><h2 style="font-size:15px; margin-bottom:10px;">손익계산서</h2></div>
-              <table class="table" id="incomeTable">
-                <thead><tr><th>항목</th><th class="num">금액</th><th class="num">비율</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-            <div class="panel" style="margin-top:14px;">
-              <div class="panel-header"><h2 style="font-size:15px; margin-bottom:10px;">재무상태표</h2></div>
-              <table class="table" id="bsTable">
-                <thead><tr><th>항목</th><th class="num">금액</th></tr></thead>
-                <tbody></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="tab-content" id="tab-branch">
-            <div class="panel">
-              <div class="panel-header"><h2 style="font-size:15px; margin-bottom:10px;">지점별 손익</h2></div>
-              <table class="table" id="branchTable">
-                <thead><tr><th>지점</th><th class="num">매출</th><th class="num">비용</th><th class="num">영업이익</th><th class="num">이익률</th></tr></thead>
-                <tbody></tbody>
-              </table>
-              <div class="chart-box"><canvas id="branchChart" height="90"></canvas></div>
-            </div>
-          </div>
-
-          <div class="tab-content" id="tab-cost">
-            <div class="panel">
-              <div class="panel-header"><h2 style="font-size:15px; margin-bottom:10px;">비용 구조</h2></div>
-              <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-secondary); margin-bottom:4px;">
-                <span>매출 대비 비용 비율</span><span id="costPct">-</span>
-              </div>
-              <div class="prog-bar"><div class="fill" id="costFill" style="width:0%"></div></div>
-              <div class="chart-box"><canvas id="costChart" height="140"></canvas></div>
-            </div>
-          </div>
-
-          <div class="tab-content" id="tab-trend">
-            <div class="panel">
-              <div class="panel-header"><h2 style="font-size:15px; margin-bottom:10px;">전월 대비 추세</h2></div>
-              <div class="compare-header">
-                <span class="compare-label">항목</span><span class="compare-val">전월</span><span class="compare-val">당월</span><span class="compare-delta">증감</span>
-              </div>
-              <div id="trendRows"></div>
-              <div class="chart-box"><canvas id="trendChart" height="140"></canvas></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header"><h2 style="font-size:16px; margin-bottom:12px;">🕘 분석 이력</h2></div>
-          <div id="historyList" style="display:flex; flex-direction:column; gap:8px;"></div>
-        </div>
-      </div>
-      </div>
 
       <div id="section-monthly_closing" class="main-section" style="display:none;">
         <div class="content">
@@ -278,6 +164,10 @@
               </label>
             </div>
 
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px;">
+              <button id="mcFromLedgerBtn" onclick="mcFillFromLedger()" title="자금현황에 올라간 전표로 위 4개 칸을 자동으로 채웁니다">⚡ 자금현황 자료로 채우기</button>
+              <span style="font-size:12px; color:var(--text-muted);">기준일자를 고른 뒤 누르면 재무상태표·손익계산서·기간별손익(당해)을 전표로 만들어 채웁니다. 전년동기는 이미 올려 둔 전년도 자료를 씁니다. 직접 파일을 올려도 됩니다.</span>
+            </div>
             <button class="primary" id="mcGenerateBtn" onclick="runMonthlyClosing()">① 미리보기 생성</button>
             <div class="status" id="mcStatus"></div>
           </div>
@@ -399,7 +289,6 @@
   <script>
     function switchMainSection(name) {
       document.querySelectorAll('#mainSectionTabBar .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.section === name));
-      document.getElementById('section-branch_profit').style.display = name === 'branch_profit' ? '' : 'none';
       document.getElementById('section-monthly_closing').style.display = name === 'monthly_closing' ? '' : 'none';
       document.getElementById('section-ledger').style.display = name === 'ledger' ? '' : 'none';
       if (name === 'ledger' && window.initLedger) window.initLedger();
