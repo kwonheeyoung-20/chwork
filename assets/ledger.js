@@ -57,6 +57,12 @@
     #section-ledger td.ld-ell{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     #section-ledger .ld-subtab{padding:6px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text-secondary);font-size:13px;font-weight:600;cursor:pointer}
     #section-ledger .ld-subtab.active{background:var(--accent,#1d4ed8);color:#fff;border-color:var(--accent,#1d4ed8)}
+    #section-ledger .ld-fsg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+    #section-ledger .ld-fsc{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--surface)}
+    #section-ledger .ld-fsc .l{font-size:12px;color:var(--text-muted)} #section-ledger .ld-fsc .v{font-size:19px;font-weight:700;margin-top:2px} #section-ledger .ld-fsc .s{font-size:11.5px;color:var(--text-muted);margin-top:2px}
+    #section-ledger .ld-fsc.main{background:var(--text-primary);color:var(--surface);border-color:var(--text-primary)} #section-ledger .ld-fsc.main .l,#section-ledger .ld-fsc.main .s{color:inherit;opacity:.8}
+    @media(max-width:900px){#section-ledger .ld-fsg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    #section-ledger .ld-tab.ld-right{margin-left:auto;border-style:dashed}
     #section-ledger .ld-tab.active{background:var(--text-primary);color:var(--surface);border-color:var(--text-primary)}
     #section-ledger .ld-pane{display:none;flex-direction:column;gap:16px}
     #section-ledger .ld-pane.active{display:flex}
@@ -90,14 +96,12 @@
         <button class="ld-tab" data-pane="daily">자금일보</button>
         <button class="ld-tab" data-pane="cmp">현금 비교</button>
         <button class="ld-tab" data-pane="pl">재무제표</button>
-        <button class="ld-tab" data-pane="verify">더존 대조</button>
-        <button class="ld-tab" data-pane="data">데이터 관리</button>
+        <button class="ld-tab ld-right" data-pane="data">데이터 관리</button>
       </div>
       <div class="ld-pane active" id="ldPane-fund"></div>
       <div class="ld-pane" id="ldPane-daily"></div>
       <div class="ld-pane" id="ldPane-cmp"></div>
       <div class="ld-pane" id="ldPane-pl"></div>
-      <div class="ld-pane" id="ldPane-verify"></div>
       <div class="ld-pane" id="ldPane-data"></div>
     </div>
   </div>`;
@@ -128,13 +132,71 @@
   }
 
   /* ═════════ 1) 오늘의 자금 ═════════ */
+  /* 오늘의 자금 상단 요약: 현금 / 예금(외화 포함) / 미수금 / 단기금융상품(계약 정보) + 외화 환율 비교 */
+  function fundSummaryHtml(date, SD, SF, CD) {
+    if (!SD || !SD.days || !SD.days.length) return '';
+    const S = dailySummary(SD);
+    const sum = { cash: 0, dep: 0, fx: 0, stf: 0, recv: 0 }, fxCodes = [];
+    S.groups.forEach(g => {
+      if (/외화/.test(g.name)) { sum.fx += g.bal; fxCodes.push(g); }
+      else if (/단기금융/.test(g.name)) sum.stf += g.bal;
+      else if (/미수/.test(g.name)) sum.recv += g.bal;
+      else if (g.bank) sum.dep += g.bal;
+      else sum.cash += g.bal;
+    });
+    // 외화: 환율 비교
+    let fxVal = sum.fx, fxLines = '', fxDiff = 0, fxNote = '';
+    if (SF && SF.anchored && SF.rows) {
+      const rows = SF.rows.filter(r => r.currency !== '?' && (Math.abs(r.bal_fx) >= 0.005 || Math.abs(r.bal_krw) >= 0.5));
+      let val = 0, haveAll = rows.length > 0, book = 0;
+      fxLines = rows.map(r => {
+        const rt = SF.rates && SF.rates[r.currency], bookRate = r.bal_fx ? r.bal_krw / r.bal_fx : 0;
+        book += r.bal_krw;
+        if (!rt) { haveAll = false; val += r.bal_krw; return `<tr><td><b>${esc(r.currency)}</b> ${fxFmt(r.bal_fx)}</td><td class="num">${rateFmt(bookRate)}</td><td class="num ld-note" colspan="3">마감환율 미입력</td></tr>`; }
+        const v = r.bal_fx * rt.rate, df = v - r.bal_krw; val += v; fxDiff += df;
+        return `<tr><td><b>${esc(r.currency)}</b> ${fxFmt(r.bal_fx)}</td><td class="num">${rateFmt(bookRate)}</td><td class="num" style="white-space:nowrap">${rateFmt(rt.rate)} <span class="ld-note">(${esc(rt.date.slice(5))})</span></td><td class="num">${fmt(v)}</td><td class="num ${df >= 0 ? 'pos' : 'neg'}"><b>${fmtSigned(df)}</b></td></tr>`;
+      }).join('');
+      fxVal = sum.fx - book + val;   // 통화별 합계가 장부와 다를 때도 장부 잔액 기준으로 평가차액만 반영
+      if (!haveAll && rows.length) fxNote = '마감환율이 없는 통화는 장부금액으로 계산했습니다. 자금일보 하단에서 환율을 입력·저장하세요.';
+    } else if (sum.fx) fxNote = '통화별 외화 잔액이 등록되지 않았습니다(자금일보 하단 “외화 기준 잔액”).';
+    const avail = sum.cash + sum.dep + fxVal;
+    // 단기금융상품 계약 정보
+    const todayS = todayISO();
+    const docs = ((CD && CD.documents) || []).filter(x => x.doc_group === 'financial' && !x.terminated_date)
+      .sort((a, b) => (a.contract_end_date || '9999').localeCompare(b.contract_end_date || '9999'));
+    const dd = e => { if (!e) return ''; const n = Math.round((new Date(e + 'T00:00:00') - new Date(todayS + 'T00:00:00')) / 86400000);
+      return n < 0 ? `<span class="neg">만료 D+${-n}</span>` : `<span class="${n <= 14 ? 'neg' : 'ld-note'}">D-${n}</span>`; };
+    const contractSum = docs.reduce((a, x) => a + (Number(x.investment_amount) || 0), 0);
+    const stfRows = docs.map(x => `<tr><td>${esc(x.vendor_name || '-')}</td><td class="ld-t" title="${esc(x.contract_title || '')}">${esc(x.contract_title || '-')}</td><td class="num">${x.investment_amount != null ? fmt(x.investment_amount) : '-'}</td><td class="num">${x.return_rate != null ? esc(x.return_rate) + '%' : '-'}</td><td>${esc((x.contract_end_date || '').slice(2))} ${dd(x.contract_end_date)}</td></tr>`).join('');
+    const stfDiff = sum.stf - contractSum;
+    const stfBlock = CD ? `<div class="panel" style="margin:0"><div class="panel-header"><h2 style="font-size:14px">단기금융상품 계약 현황 <span class="ld-note">(계약/증빙관리의 금융상품 · 해지 제외 · 새로 입력하면 자동 반영)</span></h2></div>
+        <div class="ld-scroll"><table class="table ld-dense"><thead><tr><th>금융기관</th><th>상품</th><th class="num">가입금액</th><th class="num">이율</th><th>만기</th></tr></thead>
+        <tbody>${stfRows || '<tr><td colspan="5" class="ld-note">등록된 금융상품이 없습니다.</td></tr>'}</tbody>
+        <tfoot><tr><td colspan="2"><b>계약 합계</b></td><td class="num"><b>${fmt(contractSum)}</b></td><td colspan="2" class="ld-note">장부 ${fmt(sum.stf)}${Math.abs(stfDiff) >= 1 ? ` · <span class="neg">차이 ${fmtSigned(stfDiff)}</span>` : ' · 일치'}</td></tr></tfoot></table></div></div>`
+      : '<p class="ld-note">계약/증빙관리 정보를 불러오지 못했습니다.</p>';
+    const fxBlock = fxLines ? `<div class="panel" style="margin:0"><div class="panel-header"><h2 style="font-size:14px">외화 · 장부환율 vs 현재환율</h2></div>
+        <table class="table ld-dense"><thead><tr><th>통화·잔액</th><th class="num">장부환율</th><th class="num">현재환율</th><th class="num">평가금액</th><th class="num">환차익(손)</th></tr></thead><tbody>${fxLines}</tbody>
+        <tfoot><tr><td colspan="4"><b>합계 환차익(손)</b></td><td class="num ${fxDiff >= 0 ? 'pos' : 'neg'}"><b>${fmtSigned(fxDiff)}</b></td></tr></tfoot></table>${fxNote ? `<p class="ld-note" style="margin-top:4px">${esc(fxNote)}</p>` : ''}</div>`
+      : (fxNote ? `<p class="ld-note">${esc(fxNote)}</p>` : '');
+    return `<div class="ld-fsg">
+        <div class="ld-fsc main"><div class="l">가용자금 (현금+예금+외화)</div><div class="v">${fmt(avail)}</div><div class="s">${fxDiff ? `외화 환율 반영 ${fmtSigned(fxDiff)}` : '장부 기준'}</div></div>
+        <div class="ld-fsc"><div class="l">현금</div><div class="v">${fmt(sum.cash)}</div></div>
+        <div class="ld-fsc"><div class="l">예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxVal)}</div><div class="s">원화 ${fmt(sum.dep)} · 외화 ${fmt(fxVal)}${fxDiff ? ` (장부 ${fmt(sum.fx)})` : ''}</div></div>
+        <div class="ld-fsc"><div class="l">미수금</div><div class="v">${fmt(sum.recv)}</div></div>
+        <div class="ld-fsc"><div class="l">단기금융상품</div><div class="v">${fmt(sum.stf)}</div><div class="s">${docs.length}건 계약</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:12px;align-items:start">${stfBlock}${fxBlock}</div>`;
+  }
+
   async function renderFund(dateStr) {
     const pane = q('#ldPane-fund');
     pane.innerHTML = '<p class="ld-note">불러오는 중…</p>';
     try {
       if (!state.status) await loadStatus();
       const date = dateStr || state.status.voucher_last || todayISO();
-      const d = await apiGet({ action: 'fund', date });
+      const [d, SD, SF, CD] = await Promise.all([apiGet({ action: 'fund', date }),
+        apiGet({ action: 'daily', from: date, to: date }).catch(() => null), apiGet({ action: 'fx', from: date, to: date }).catch(() => null),
+        fetch(apiBase() + '/api/contract_docs', { headers: { 'X-HR-Password': hrPassword() } }).then(r => r.ok ? r.json() : null).catch(() => null)]);
       const t = d.total;
       const chg = t.change;
       pane.innerHTML = `
@@ -144,6 +206,7 @@
           <span class="ld-note">전표 반영 기간: ${esc(state.status.voucher_first || '-')} ~ ${esc(state.status.voucher_last || '-')}</span>
         </div>
         ${emptyNotice()}
+        ${fundSummaryHtml(d.date, SD, SF, CD)}
         <div class="ld-kpis">
           <div class="ld-kpi"><div class="l">현금성 자산 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)}</div></div>
           <div class="ld-kpi"><div class="l">전일 대비</div><div class="v ${chg >= 0 ? 'pos' : 'neg'}">${fmtSigned(chg)}</div><div class="s">${esc(d.date)} (${dow(d.date)})</div></div>
@@ -802,7 +865,9 @@
           <div class="ld-row"><label class="upload-card" for="ldPlFile" style="min-width:300px"><strong>손익계산서 (기간별·당기전기 각각)</strong><span class="file-name" id="ldPlName">파일 선택</span><input type="file" id="ldPlFile" accept=".xlsx,.xls"></label><button class="primary" id="ldPlGo" disabled>저장</button><span id="ldPlMsg" class="ld-note"></span></div>
           <div id="ldPlPrev"></div>
         </div>
-      </div>`;
+      </div>
+      <div id="ldPane-verify" style="display:flex;flex-direction:column;gap:16px"></div>`;
+    renderVerify();
 
     q('#ldOpFile').onchange = async ev => {
       const f = ev.target.files[0]; if (!f) return;
@@ -1336,7 +1401,7 @@
   }
 
   /* ── 진입 ── */
-  const panes = { fund: () => renderFund(), daily: () => renderDaily(), cmp: () => renderCmp(), pl: () => renderPl(), verify: renderVerify, data: renderData };
+  const panes = { fund: () => renderFund(), daily: () => renderDaily(), cmp: () => renderCmp(), pl: () => renderPl(), data: renderData };
   window.initLedger = function () {
     if (!hrPassword()) { q('#ldGate').style.display = ''; q('#ldMain').style.display = 'none'; return; }
     q('#ldGate').style.display = 'none'; q('#ldMain').style.display = '';
