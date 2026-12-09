@@ -499,6 +499,64 @@ def action_fund(qs):
     }
 
 
+def _cash_snapshot(day):
+    """day 마감 시점 현금성 계좌(계정+거래처)별 잔액"""
+    snap = []
+    for r in rpc("ledger_cash_partner_balance", {"p_to": day.isoformat()}):
+        snap.append({
+            "code": f"{r['account_code']}|{r['partner_code']}",
+            "name": r.get("partner_name") or r["partner_code"] or "(거래처 미지정)",
+            "account": r.get("account_name") or r["account_code"],
+            "balance": num(r["ending"]),
+        })
+    return snap
+
+
+def action_cash_compare(qs):
+    """현금성 자산 비교: 기준일(date)과 비교일(base)의 계좌별 잔액 + 그 사이 월별 입출금"""
+    day = parse_date(qs.get("date", [""])[0] or datetime.date.today().isoformat(), "date")
+    base = parse_date(qs.get("base", [""])[0], "base")
+    if base >= day:
+        raise BadRequest("비교일은 기준일보다 앞서야 합니다.")
+    if (day - base).days > 1100:
+        raise BadRequest("비교 기간은 최대 3년까지입니다.")
+    first = rest_request("GET", "ledger_opening?select=as_of_date&order=as_of_date.asc&limit=1") or []
+    earliest = first[0]["as_of_date"] if first else None
+    base_ok = bool(earliest) and base >= datetime.date.fromisoformat(earliest)
+    out = {"ok": True, "date": day.isoformat(), "base": base.isoformat(), "base_available": base_ok,
+           "earliest_data": earliest, "current": _cash_snapshot(day), "base_snapshot": [], "flow": None}
+    if not base_ok:
+        return out
+    out["base_snapshot"] = _cash_snapshot(base)
+    start, tot, trs = base + datetime.timedelta(days=1), [], []
+    cur = start
+    while cur <= day:  # 하루 1행이지만 안전하게 90일씩 조회
+        end = min(cur + datetime.timedelta(days=89), day)
+        tot += rpc("ledger_cash_daily_total", {"p_from": cur.isoformat(), "p_to": end.isoformat()})
+        trs += rpc("ledger_cash_transfers", {"p_from": cur.isoformat(), "p_to": end.isoformat()})
+        cur = end + datetime.timedelta(days=1)
+    tmap = {r["d"]: (num(r["debit"]), num(r["credit"])) for r in tot}
+    tr = {r["d"]: num(r["amount"]) for r in trs}
+    bal = sum(x["balance"] for x in out["base_snapshot"])
+    months, d = {}, start
+    tin = tout = ttr = 0.0
+    while d <= day:
+        k = d.isoformat()
+        dr, cr = tmap.get(k, (0.0, 0.0))
+        t = tr.get(k, 0.0)
+        bal += dr - cr
+        m = months.setdefault(k[:7], {"ym": k[:7], "in": 0.0, "out": 0.0, "balance": 0.0})
+        m["in"] += dr - t
+        m["out"] += cr - t
+        m["balance"] = bal
+        tin += dr - t
+        tout += cr - t
+        ttr += t
+        d += datetime.timedelta(days=1)
+    out["flow"] = {"in": tin, "out": tout, "transfer": ttr, "months": list(months.values())}
+    return out
+
+
 def action_daily(qs):
     date_to = parse_date(qs.get("to", [""])[0], "to")
     date_from = parse_date(qs.get("from", [""])[0], "from")
@@ -1084,6 +1142,7 @@ class handler(BaseHTTPRequestHandler):
                 "opening": lambda: action_opening(qs),
                 "pl": lambda: action_pl(qs),
                 "plm": lambda: action_plm(qs),
+                "cashcmp": lambda: action_cash_compare(qs),
             }.get(action)
             if not fn:
                 return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
