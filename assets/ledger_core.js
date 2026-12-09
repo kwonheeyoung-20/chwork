@@ -222,7 +222,7 @@
         account_code: cashCode, account_name: '현금',
         debit: d < 0 ? -d : 0, credit: d > 0 ? d : 0,
         partner_code: '', partner_name: '', dept_code: '', dept_name: '',
-        summary: `(${kindOf[k]}전표 상대계정 자동생성)`,
+        summary: `(${kindOf[k]}전표 상대계정 자동생성) ` + [...new Set(out.filter(x => x.voucher_date + '|' + x.voucher_no === k && x.summary).map(x => x.summary))].slice(0, 3).join(' / ').slice(0, 150),
       });
       autoCash++;
     });
