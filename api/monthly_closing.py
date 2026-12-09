@@ -557,6 +557,197 @@ def action_cash_compare(qs):
     return out
 
 
+BRANCH_DEFAULT = ("본사", "영남", "강북", "강서", "부천", "동부", "강남")
+FX_RE = re.compile(r"\b(USD|JPY|EUR|CNY|GBP|HKD|AUD|CAD|SGD|THB|VND)\b\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*[*xX×]\s*([0-9][0-9,]*(?:\.[0-9]+)?)", re.I)
+TAIL_RE = re.compile(r"\[([^\]\[]{1,12})\]\s*$")
+
+
+def parse_fx(summary):
+    """적요에서 'USD 1,000.00 * 1,350.00' 형태를 찾아 (통화, 외화금액, 환율) 반환"""
+    m = FX_RE.search(summary or "")
+    if not m:
+        return None
+    return m.group(1).upper(), float(m.group(2).replace(",", "")), float(m.group(3).replace(",", ""))
+
+
+def branch_of(partner_name, summary, known=BRANCH_DEFAULT):
+    """거래처명 끝의 [지사] 꼬리표 → 적요 끝 [..:지사] → 적요 첫머리 '지사/' 순서로 지사를 추정"""
+    m = TAIL_RE.search(partner_name or "")
+    if m:
+        return m.group(1)
+    sm = (summary or "").strip()
+    m = TAIL_RE.search(sm)
+    if m:
+        tag = re.split(r"[:;]", m.group(1))[-1].strip()
+        if tag in known:
+            return tag
+    m = re.match(r"^(%s)[/\s]" % "|".join(known), sm)
+    if m:
+        return m.group(1)
+    return "(지사 미지정)"
+
+
+def _fetch_all(path):
+    rows, offset = [], 0
+    while offset < 20000:
+        part = rest_request("GET", f"{path}&limit=1000&offset={offset}") or []
+        rows += part
+        if len(part) < 1000:
+            break
+        offset += 1000
+    return rows
+
+
+def action_cash_branch(qs):
+    """현금(예금이 아닌 현금성 계정)의 지사별 전일잔액·입금·출금·잔액. ?from=&to="""
+    to = parse_date(qs.get("to", [""])[0], "to")
+    frm = parse_date(qs.get("from", [""])[0] or to.isoformat(), "from")
+    accts = rest_request("GET", "ledger_accounts?select=account_code,account_name&is_cash=eq.true") or []
+    codes = [a["account_code"] for a in accts if not re.search("예금|금융상품|적금|외화", a.get("account_name") or "")]
+    if not codes:
+        return {"ok": True, "branches": [], "codes": []}
+    inlist = ",".join(codes)
+    ob = rest_request("GET", f"ledger_opening?select=as_of_date&as_of_date=lte.{to.isoformat()}&order=as_of_date.desc&limit=1") or []
+    odate = ob[0]["as_of_date"] if ob else None
+    opening = 0.0
+    if odate:
+        for r in rest_request("GET", f"ledger_opening?select=balance&as_of_date=eq.{odate}&account_code=in.({inlist})") or []:
+            opening += num(r["balance"])
+    q = (f"ledger_vouchers?select=voucher_date,debit,credit,partner_name,summary&account_code=in.({inlist})"
+         f"&committed=eq.true&voucher_date=lte.{to.isoformat()}")
+    if odate:
+        q += f"&voucher_date=gt.{odate}"
+    rows = _fetch_all(q + "&order=voucher_date.asc,id.asc")
+    known = set(BRANCH_DEFAULT)
+    for r in rows:
+        m = TAIL_RE.search(r.get("partner_name") or "")
+        if m:
+            known.add(m.group(1))
+    agg = {}
+    frm_s = frm.isoformat()
+    for r in rows:
+        b = branch_of(r.get("partner_name"), r.get("summary"), tuple(known))
+        a = agg.setdefault(b, {"name": b, "prev": 0.0, "in": 0.0, "out": 0.0, "bal": 0.0})
+        dr, cr = num(r["debit"]), num(r["credit"])
+        a["bal"] += dr - cr
+        if r["voucher_date"] < frm_s:
+            a["prev"] += dr - cr
+        else:
+            a["in"] += dr
+            a["out"] += cr
+    if abs(opening) >= 0.5:
+        a = agg.setdefault("(기초잔액)", {"name": "(기초잔액)", "prev": 0.0, "in": 0.0, "out": 0.0, "bal": 0.0})
+        a["prev"] += opening
+        a["bal"] += opening
+    out = [v for v in agg.values() if any(abs(v[k]) >= 0.5 for k in ("prev", "in", "out", "bal"))]
+    out.sort(key=lambda x: (x["name"].startswith("("), -abs(x["bal"])))
+    return {"ok": True, "branches": out, "codes": codes, "known": sorted(known)}
+
+
+def action_fx(qs):
+    """외화보통예금 통화별 잔액: 등록한 기준 잔액 + 전표 적요(USD n * 환율) 자동 반영. ?from=&to="""
+    to = parse_date(qs.get("to", [""])[0], "to")
+    frm = parse_date(qs.get("from", [""])[0] or to.isoformat(), "from")
+    accts = rest_request("GET", "ledger_accounts?select=account_code,account_name&is_cash=eq.true") or []
+    codes = [a["account_code"] for a in accts if "외화" in (a.get("account_name") or "")] or ["10600"]
+    anchors = rest_request("GET", "ledger_fx_anchor?select=as_of_date,currency,fx_amount,krw_amount&order=as_of_date.desc,currency.asc") or []
+    rates_all = rest_request("GET", f"ledger_fx_rate?select=rate_date,currency,rate&rate_date=lte.{to.isoformat()}&order=rate_date.desc") or []
+    rates = {}
+    for r in rates_all:
+        rates.setdefault(r["currency"], {"date": r["rate_date"], "rate": num(r["rate"])})
+    if not anchors:
+        return {"ok": True, "anchored": False, "codes": codes, "rates": rates}
+    adate = anchors[0]["as_of_date"]
+    cur_anchor = [a for a in anchors if a["as_of_date"] == adate]
+    ad = datetime.date.fromisoformat(adate)
+    lo = min(ad, frm - datetime.timedelta(days=1))
+    hi = max(ad, to)
+    inlist = ",".join(codes)
+    vs = _fetch_all(f"ledger_vouchers?select=voucher_date,voucher_no,debit,credit,summary&account_code=in.({inlist})"
+                    f"&committed=eq.true&voucher_date=gt.{lo.isoformat()}&voucher_date=lte.{hi.isoformat()}&order=voucher_date.asc,id.asc")
+    move = []  # (date, cur, fx_signed, krw_signed)
+    untagged = []
+    for v in vs:
+        dr, cr = num(v["debit"]), num(v["credit"])
+        krw = dr - cr
+        p = parse_fx(v.get("summary"))
+        if p:
+            cur, fx, _rate = p
+            move.append((v["voucher_date"], cur, fx if dr > 0 else -fx, krw))
+        else:
+            move.append((v["voucher_date"], "?", 0.0, krw))
+            if len(untagged) < 40:
+                untagged.append({"date": v["voucher_date"], "no": v["voucher_no"], "krw": krw, "summary": v.get("summary") or ""})
+    base = {a["currency"]: [num(a["fx_amount"]), num(a["krw_amount"])] for a in cur_anchor}
+
+    def balance(x):
+        xs = x.isoformat()
+        b = {k: list(v) for k, v in base.items()}
+        for d, cur, fx, krw in move:
+            if x >= ad and adate < d <= xs:
+                t = b.setdefault(cur, [0.0, 0.0]); t[0] += fx; t[1] += krw
+            elif x < ad and xs < d <= adate:
+                t = b.setdefault(cur, [0.0, 0.0]); t[0] -= fx; t[1] -= krw
+        return b
+
+    prev_b, end_b = balance(frm - datetime.timedelta(days=1)), balance(to)
+    flow = {}
+    for d, cur, fx, krw in move:
+        if frm.isoformat() <= d <= to.isoformat():
+            f = flow.setdefault(cur, {"in_fx": 0.0, "in_krw": 0.0, "out_fx": 0.0, "out_krw": 0.0})
+            if krw >= 0 and fx >= 0:
+                f["in_fx"] += fx; f["in_krw"] += krw
+            else:
+                f["out_fx"] += abs(fx); f["out_krw"] += abs(krw)
+    cur_list = sorted(set(end_b) | set(prev_b) | set(flow))
+    rows = []
+    for c in cur_list:
+        f = flow.get(c, {})
+        rows.append({
+            "currency": c,
+            "prev_fx": prev_b.get(c, [0, 0])[0], "prev_krw": prev_b.get(c, [0, 0])[1],
+            "in_fx": f.get("in_fx", 0.0), "in_krw": f.get("in_krw", 0.0),
+            "out_fx": f.get("out_fx", 0.0), "out_krw": f.get("out_krw", 0.0),
+            "bal_fx": end_b.get(c, [0, 0])[0], "bal_krw": end_b.get(c, [0, 0])[1],
+        })
+    return {"ok": True, "anchored": True, "anchor_date": adate, "anchors": cur_anchor, "rows": rows,
+            "rates": rates, "untagged": untagged, "codes": codes}
+
+
+def post_fx_anchor_replace(body):
+    d = parse_date(body.get("as_of_date"), "as_of_date")
+    rows = body.get("rows")
+    if not isinstance(rows, list) or not rows:
+        raise BadRequest("통화별 잔액을 한 줄 이상 입력해 주세요.")
+    payload = []
+    for i, r in enumerate(rows):
+        cur = str(r.get("currency") or "").strip().upper()
+        if not re.match(r"^[A-Z]{3}$", cur):
+            raise BadRequest(f"{i + 1}번째 줄: 통화 코드(USD, JPY 등 3글자)를 입력해 주세요.")
+        payload.append({"as_of_date": d.isoformat(), "account_code": "10600", "currency": cur,
+                        "fx_amount": num(r.get("fx_amount")), "krw_amount": round(num(r.get("krw_amount")), 2)})
+    rest_request("DELETE", f"ledger_fx_anchor?as_of_date=eq.{d.isoformat()}", prefer="return=minimal")
+    rest_request("POST", "ledger_fx_anchor", body=payload, prefer="return=minimal")
+    return {"ok": True, "rows": len(payload)}
+
+
+def post_fx_rate_save(body):
+    d = parse_date(body.get("rate_date"), "rate_date")
+    rates = body.get("rates")
+    if not isinstance(rates, list) or not rates:
+        raise BadRequest("저장할 환율이 없습니다.")
+    payload = []
+    for r in rates:
+        cur = str(r.get("currency") or "").strip().upper()
+        rate = num(r.get("rate"))
+        if not re.match(r"^[A-Z]{3}$", cur) or rate <= 0:
+            raise BadRequest("통화 또는 환율 값이 올바르지 않습니다.")
+        payload.append({"rate_date": d.isoformat(), "currency": cur, "rate": rate})
+    rest_request("POST", "ledger_fx_rate?on_conflict=rate_date,currency", body=payload,
+                 prefer="resolution=merge-duplicates,return=minimal")
+    return {"ok": True, "rows": len(payload)}
+
+
 def action_daily(qs):
     date_to = parse_date(qs.get("to", [""])[0], "to")
     date_from = parse_date(qs.get("from", [""])[0], "from")
@@ -870,6 +1061,8 @@ POST_ACTIONS = {
     "opening_replace": post_opening_replace,
     "partner_opening_replace": post_partner_opening_replace,
     "pl_replace": post_pl_replace,
+    "fx_anchor_replace": post_fx_anchor_replace,
+    "fx_rate_save": post_fx_rate_save,
     "accounts_save": post_accounts_save,
 }
 
@@ -1116,6 +1309,8 @@ class handler(BaseHTTPRequestHandler):
             msg = exc.body
             if "source" in str(msg) and "ledger_uploads" in str(msg):
                 msg = "DB에 128_ledger_upload_source.sql을 먼저 실행해 주세요."
+            elif "ledger_fx_anchor" in str(msg) or "ledger_fx_rate" in str(msg):
+                msg = "DB에 134_ledger_fx.sql을 먼저 실행해 주세요."
             elif "ledger_pl_monthly" in str(msg):
                 msg = "DB에 132_ledger_pl_monthly.sql을 먼저 실행해 주세요."
             elif "ledger_pl_lines" in str(msg):
@@ -1143,6 +1338,8 @@ class handler(BaseHTTPRequestHandler):
                 "pl": lambda: action_pl(qs),
                 "plm": lambda: action_plm(qs),
                 "cashcmp": lambda: action_cash_compare(qs),
+                "cashbranch": lambda: action_cash_branch(qs),
+                "fx": lambda: action_fx(qs),
             }.get(action)
             if not fn:
                 return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
