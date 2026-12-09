@@ -436,7 +436,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
       <div class="ld-row"><label>기준일 <input type="date" id="ldAxDate" value="${esc(FX.anchored ? FX.anchor_date : to)}"></label></div>
       <table class="table" style="width:auto;margin-top:6px"><thead><tr><th>통화</th><th>외화잔액</th><th>장부환율</th><th>원화 장부금액</th></tr></thead><tbody id="ldAxBody">${ancRows}</tbody></table>
       <div class="ld-row" style="margin-top:6px"><button class="primary" id="ldAxSave">기준 잔액 저장</button><span class="ld-note" id="ldAxMsg">환율을 쓰면 원화금액이 자동 계산되고, 원화금액을 직접 고칠 수도 있습니다.</span></div></details>`;
-    if (!FX.anchored) return `<div class="panel ld-dense" id="ldFxPanel"><div class="panel-header"><h2 style="font-size:14px">외화보통예금 통화별 · 마감환율 평가</h2></div><p class="ld-note">통화별 기준 잔액이 아직 없습니다. 아래에 등록하면 통화별로 나뉘고 환차손익을 볼 수 있습니다.</p>${form}</div>`;
+    if (!FX.anchored) return `<div class="panel ld-dense ld-p3d" id="ldFxPanel" style="margin-top:22px"><div class="panel-header"><h2 style="font-size:14px">외화보통예금 통화별 · 마감환율 평가</h2></div><p class="ld-note">통화별 기준 잔액이 아직 없습니다. 아래에 등록하면 통화별로 나뉘고 환차손익을 볼 수 있습니다.</p>${form}</div>`;
     const ev = fxEval(), sumKrw = fxRows().reduce((s, r) => s + r.bal_krw, 0), diff = fxg ? fxg.bal - sumKrw : 0;
     const rows = ev.map(e => { const r = e.r; const rs = FX.rates && FX.rates[r.currency];
       if (r.currency === '?') return `<tr><td>통화 미표기</td><td class="num">-</td><td class="num">-</td><td class="num">${fmt(r.bal_krw)}</td><td></td><td></td><td></td></tr>`;
@@ -445,7 +445,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
         <td class="num" data-ev="val">${e.val != null ? fmt(e.val) : '-'}</td><td class="num ${e.diff >= 0 ? 'pos' : 'neg'}" data-ev="diff"><b>${e.diff != null ? fmtSigned(e.diff) : '-'}</b></td></tr>`; }).join('');
     const tagged = ev.filter(e => e.diff != null), totDiff = tagged.reduce((s, e) => s + e.diff, 0);
     const unt = (FX.untagged || []);
-    return `<div class="panel ld-dense" id="ldFxPanel"><div class="panel-header"><h2 style="font-size:14px">외화보통예금 통화별 · 마감환율 평가 <span class="ld-note">(${esc(to)} 기준 · 환율을 입력하면 환차손익이 계산됩니다)</span></h2></div>
+    return `<div class="panel ld-dense ld-p3d" id="ldFxPanel" style="margin-top:22px"><div class="panel-header"><h2 style="font-size:14px">외화보통예금 통화별 · 마감환율 평가 <span class="ld-note">(${esc(to)} 기준 · 환율을 입력하면 환차손익이 계산됩니다)</span></h2></div>
       <table class="table"><thead><tr><th>통화</th><th class="num">외화잔액</th><th class="num">장부환율</th><th class="num">장부금액(원)</th><th class="num">마감환율</th><th class="num">평가금액(원)</th><th class="num">환차익(손)</th></tr></thead>
       <tbody>${rows}</tbody><tfoot><tr><td colspan="3"><b>합 계</b></td><td class="num"><b>${fmt(sumKrw)}</b></td><td></td><td class="num" id="ldFxTotVal"><b>${tagged.length ? fmt(tagged.reduce((s, e) => s + e.val, 0)) : '-'}</b></td><td class="num ${totDiff >= 0 ? 'pos' : 'neg'}" id="ldFxTotDiff"><b>${tagged.length ? fmtSigned(totDiff) : '-'}</b></td></tr></tfoot></table>
       <div class="ld-row" style="margin-top:6px"><button class="secondary" id="ldFxAuto">환율 자동 가져오기</button><button class="secondary" id="ldFxSave">${esc(to)} 환율 저장</button><span class="ld-note" id="ldFxMsg">환차익(손) = 외화잔액 × 마감환율 − 장부금액. 저장하지 않고 숫자만 바꿔 가며 시뮬레이션해도 됩니다.</span></div>
@@ -533,18 +533,20 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     }).join('');
     const selName = sel ? (sel.branch !== undefined ? sel.branch : sel.cur !== undefined ? (sel.cur === '?' ? '통화 미표기' : sel.cur) : (sel.name || (S.groups.find(g => g.code === sel.code) || {}).name)) : '전체';
     q('#ldDBody').innerHTML = `
-      <div class="ld-sumbar">
-        <span>전일잔액 <b>${fmt(S.prev)}</b></span><span>입금 <b class="pos">+${fmt(S.flowIn)}</b></span><span>출금 <b class="neg">−${fmt(S.flowOut)}</b></span>
-        <span>잔액 <b>${fmt(S.bal)}</b></span><span class="ld-note">(증감 ${fmtSigned(S.bal - S.prev)}${S.transfer ? ` · 계좌 간 이체 ${fmt(S.transfer)} 제외` : ''})</span>
+      <div class="ld-frow" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0 22px">
+        <div class="ld3 c-navy"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.prev)}</div><div class="s">&nbsp;</div></div>
+        <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">${S.transfer ? `계좌 간 이체 ${fmt(S.transfer)} 제외` : '&nbsp;'}</div></div>
+        <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">${S.transfer ? `계좌 간 이체 ${fmt(S.transfer)} 제외` : '&nbsp;'}</div></div>
+        <div class="ld3 ${S.bal - S.prev >= 0 ? 'c-teal' : 'c-rose'}"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.bal)}</div><div class="s">증감 ${fmtSigned(S.bal - S.prev)}</div></div>
       </div>
       ${emptyNotice()}
       <div class="ld-onepage">
-        <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">계정·계좌별 증감 <span class="ld-note">(누르면 오른쪽에 내역)</span></h2></div>
+        <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip">계정·계좌</span> 증감 <span class="ld-note">(누르면 오른쪽에 내역)</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr><th>계정 / 계좌</th><th class="num">${multi ? '기초잔액' : '전일잔액'}</th><th class="num">증가</th><th class="num">감소</th><th class="num">잔액</th></tr></thead>
           <tbody id="ldDLeft">${left}</tbody>
           <tfoot><tr><td><b>합 계</b> <span class="ld-note">(받을어음·미수금 제외)</span></td><td class="num"><b>${fmt(S.tot.prev)}</b></td><td class="num"><b>${fmt(S.tot.inn)}</b></td><td class="num"><b>${fmt(S.tot.out)}</b></td><td class="num"><b>${fmt(S.tot.bal)}</b></td></tr></tfoot></table></div>
         </div>
-        <div class="panel ld-dense"><div class="panel-header"><h2 style="font-size:14px">입출금 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
+        <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip" style="background:linear-gradient(180deg,#42b7e6,#0e8cc4)">입출금</span> 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
           <tbody>${lrows || `<tr><td colspan="${multi ? 6 : 5}" class="ld-note">이 기간의 입출금 내역이 없습니다.</td></tr>`}</tbody>
           <tfoot><tr><td colspan="${multi ? 4 : 3}"><b>합 계</b> <span class="ld-note">${sel ? '(왼쪽 증가·감소와 같은 기준)' : '(계좌 간 이체 제외)'}</span></td><td class="num"><b>${fmt(tin)}</b></td><td class="num"><b>${fmt(tout)}</b></td></tr></tfoot></table></div>
@@ -575,14 +577,14 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     if (!document.getElementById('ldPrintCss')) {
       const st = document.createElement('style'); st.id = 'ldPrintCss';
       st.textContent = `#ldPrintArea{display:none}
-        @media print{ @page{size:A4 portrait;margin:8mm} body>*:not(#ldPrintArea){display:none!important}
-          #ldPrintArea,#ldPrintArea *{visibility:visible!important} #ldPrintArea{display:block!important;position:static;width:100%;font-family:inherit;color:#111;font-size:9px;line-height:1.25}
-          #ldPrintArea h1{font-size:15px;margin:0 0 2px} #ldPrintArea h2{font-size:10.5px;margin:6px 0 2px;border-bottom:1px solid #444;padding-bottom:1px}
-          #ldPrintArea .rp-sub{color:#555;margin-bottom:4px} #ldPrintArea .rp-sum{display:flex;gap:18px;border:1px solid #999;padding:4px 8px;margin:4px 0;font-size:10.5px}
-          #ldPrintArea .rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-          #ldPrintArea table{width:100%;border-collapse:collapse} #ldPrintArea th,#ldPrintArea td{border-bottom:1px solid #ccc;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+        @media print{ @page{size:A4 portrait;margin:14mm 8mm 10mm} body>*:not(#ldPrintArea){display:none!important}
+          #ldPrintArea,#ldPrintArea *{visibility:visible!important} #ldPrintArea{display:block!important;position:static;width:100%;font-family:inherit;color:#111;font-size:9.5px;line-height:1.35;padding-top:10mm}
+          #ldPrintArea h1{font-size:18px;margin:0 0 4px;padding-top:6mm} #ldPrintArea h2{font-size:11px;margin:12px 0 4px;border-bottom:1px solid #444;padding-bottom:1px}
+          #ldPrintArea .rp-sub{color:#555;margin-bottom:8px} #ldPrintArea .rp-sum{display:flex;gap:18px;border:1px solid #999;padding:8px 10px;margin:8px 0;font-size:10.5px}
+          #ldPrintArea .rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+          #ldPrintArea table{width:100%;border-collapse:collapse} #ldPrintArea th,#ldPrintArea td{border-bottom:1px solid #ccc;padding:4.4px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
           #ldPrintArea th{background:#eee;text-align:left} #ldPrintArea .n{text-align:right} #ldPrintArea .g td{background:#f3f3f3;font-weight:700} #ldPrintArea .i td:first-child{padding-left:14px}
-          #ldPrintArea .rp-grid td{max-width:105px} #ldPrintArea tfoot td{font-weight:700;border-top:1.5px solid #444} #ldPrintArea .rp-foot{margin-top:6px;color:#666;font-size:8px} }`;
+          #ldPrintArea .rp-grid td{max-width:105px} #ldPrintArea tfoot td{font-weight:700;border-top:1.5px solid #444} #ldPrintArea .rp-foot{margin-top:12px;color:#666;font-size:8px} }`;
       document.head.appendChild(st);
     }
     const S = DY.data, multi = DY.from !== DY.to, per = multi ? `${DY.from} ~ ${DY.to}` : DY.to;
