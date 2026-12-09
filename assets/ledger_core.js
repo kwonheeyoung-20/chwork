@@ -7,7 +7,7 @@
   // '=' 로 시작하는 별칭은 완전 일치만 허용
   const VOUCHER_FIELDS = [
     { key: 'date', label: '일자', required: true, aliases: ['일자', '전표일자', '회계일자', '거래일자', '전표일', '날짜'] },
-    { key: 'voucher_no', label: '전표번호', aliases: ['전표번호', '=번호', '=no', '=전표no', '결의번호'] },
+    { key: 'voucher_no', label: '전표번호', aliases: ['전표번호', '=번호', '=no', '=전표no', '결의번호', '=결의no', '=기표번호'] },
     { key: 'line_no', label: '순번', aliases: ['=순번', '=행번', '=라인', '=seq', '=행', '라인번호'] },
     { key: 'account_code', label: '계정코드', required: true, aliases: ['계정코드', '계정과목코드', '과목코드', '=코드', '=계정번호'] },
     { key: 'account_name', label: '계정과목', aliases: ['=계정과목', '계정과목명', '계정명', '=과목', '=과목명', '=계정'] },
@@ -93,7 +93,13 @@
     const nextCells = nextRow.map(v => norm(v)).filter(Boolean);
     if (nextCells.length >= 2 && nextCells.filter(v => GENERIC.has(v)).length >= 2) bestRow += 1;
     const labels = buildLabels(rows, bestRow);
-    return { headerRow: bestRow, labels, mapping: autoMap(labels, fields) };
+    const mapping = autoMap(labels, fields);
+    // "코드 | 거래처명"처럼 이름이 같은 "코드" 열이 둘일 때, 거래처명 바로 앞의 "코드"를 거래처코드로 본다.
+    if (mapping.partner_code === -1 && mapping.partner_name > 0) {
+      const c = mapping.partner_name - 1;
+      if (norm(labels[c]) === '코드' && !Object.keys(mapping).some(k => mapping[k] === c)) mapping.partner_code = c;
+    }
+    return { headerRow: bestRow, labels, mapping };
   }
 
   const pad = n => String(n).padStart(2, '0');
@@ -150,7 +156,7 @@
     opts = opts || {};
     const out = [], errors = [];
     let skipped = 0, prevDate = null, prevNo = '';
-    const lineCounter = {};
+    const lineCounter = {}, kindOf = {};
     const get = (row, key) => (mapping[key] >= 0 ? row[mapping[key]] : '');
     const useSide = !(mapping.debit >= 0 || mapping.credit >= 0);
 
@@ -186,6 +192,7 @@
       prevDate = date; prevNo = vno;
 
       const key = date + '|' + vno;
+      if (!useSide) { const kd = cellStr(get(row, 'side')); if (kd.includes('출금') || kd.includes('입금')) kindOf[key] = kd.includes('출금') ? '출금' : '입금'; }
       lineCounter[key] = (lineCounter[key] || 0) + 1;
       let line = mapping.line_no >= 0 ? parseInt(get(row, 'line_no'), 10) : NaN;
       if (!(line > 0)) line = lineCounter[key];
@@ -199,7 +206,28 @@
         summary: cellStr(get(row, 'summary')),
       });
     }
-    return { rows: out, errors, skipped, stats: voucherStats(out) };
+    // 입금·출금 전표는 상대계정(현금)이 파일에 나오지 않으므로 차대 차액만큼 현금 줄을 자동 생성
+    let autoCash = 0;
+    const cashCode = opts.cashCode || '10100';
+    const net = {}, maxLine = {};
+    out.forEach(x => { const k = x.voucher_date + '|' + x.voucher_no; net[k] = (net[k] || 0) + x.debit - x.credit; maxLine[k] = Math.max(maxLine[k] || 0, x.line_no); });
+    const firstRow = {};
+    out.forEach(x => { const k = x.voucher_date + '|' + x.voucher_no; if (!firstRow[k]) firstRow[k] = x; });
+    Object.keys(kindOf).forEach(k => {
+      const d = Math.round(net[k] || 0);
+      if (!d || !firstRow[k]) return;
+      const f = firstRow[k];
+      out.push({
+        voucher_date: f.voucher_date, voucher_no: f.voucher_no, line_no: maxLine[k] + 1,
+        account_code: cashCode, account_name: '현금',
+        debit: d < 0 ? -d : 0, credit: d > 0 ? d : 0,
+        partner_code: '', partner_name: '', dept_code: '', dept_name: '',
+        summary: `(${kindOf[k]}전표 상대계정 자동생성)`,
+      });
+      autoCash++;
+    });
+    const stats = voucherStats(out); stats.autoCash = autoCash;
+    return { rows: out, errors, skipped, stats };
   }
 
   function voucherStats(rows) {

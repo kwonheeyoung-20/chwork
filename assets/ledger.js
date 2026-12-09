@@ -389,6 +389,15 @@
 
   /* ═════════ 4) 데이터 관리 ═════════ */
   const D = { opening: null, voucher: null, accounts: [] };
+  function currentHtml(s) {
+    return `<p class="ld-note">기초잔액 기준일: <b>${esc(s.opening_as_of || '없음')}</b> · 전표 범위: <b>${esc(s.voucher_first || '-')} ~ ${esc(s.voucher_last || '-')}</b> · 계정 ${s.account_count}개 (현금성 ${s.cash_account_count}개) · 거래처별 기초 기준일: <b>${esc(s.partner_opening_as_of || '없음')}</b></p>
+        <p class="ld-note" style="margin-top:6px">손익 자료: ${(s.pl_reports || []).map(r => `${r.year}년 ${r.kind === 'monthly' ? '월별' : '연간'}`).join(', ') || '<span class="ld-warn">없음</span>'}</p>
+        <p class="ld-note" style="margin-top:6px">전표 반영 현황(월별): ${coverageHtml(s)}</p>`;
+  }
+  async function refreshCurrent() {
+    state.loaded = {}; state.status = null;
+    try { await loadStatus(); const h = q('#ldCurrent'); if (h) h.innerHTML = currentHtml(state.status); } catch (e) { /* 다음 조회 때 갱신 */ }
+  }
   async function renderData() {
     const pane = q('#ldPane-data');
     pane.innerHTML = '<p class="ld-note">불러오는 중…</p>';
@@ -397,42 +406,7 @@
     pane.innerHTML = `
       <div class="panel">
         <div class="panel-header"><h2 style="font-size:15px">현재 데이터</h2></div>
-        <p class="ld-note">기초잔액 기준일: <b>${esc(s.opening_as_of || '없음')}</b> · 전표 범위: <b>${esc(s.voucher_first || '-')} ~ ${esc(s.voucher_last || '-')}</b> · 계정 ${s.account_count}개 (현금성 ${s.cash_account_count}개) · 거래처별 기초 기준일: <b>${esc(s.partner_opening_as_of || '없음')}</b></p>
-        <p class="ld-note" style="margin-top:6px">손익 자료: ${(s.pl_reports || []).map(r => `${r.year}년 ${r.kind === 'monthly' ? '월별' : '연간'}`).join(', ') || '<span class="ld-warn">없음</span>'}</p>
-        <p class="ld-note" style="margin-top:6px">전표 반영 현황(월별): ${coverageHtml(s)}</p>
-      </div>
-
-      <div class="panel" id="ldPlPanel">
-        <div class="panel-header"><h2 style="font-size:15px">①-3 손익계산서 올리기 (기간별 손익계산서 · 손익계산서)</h2></div>
-        <p class="ld-note">더존의 <b>기간별 손익계산서(월별)</b>와 <b>손익계산서(당기·전기 비교)</b> 엑셀을 각각 올립니다. 종류는 자동으로 인식합니다. 같은 연도를 다시 올리면 교체됩니다. 연도는 <b>당기에 해당하는 회계연도</b>입니다(제34기 = 2025년이면 2025).</p>
-        <div class="ld-row" style="margin-top:8px">
-          <label>회계연도(당기) <input type="number" id="ldPlYear" style="width:90px" value="2025"></label>
-          <label class="upload-card" for="ldPlFile" style="min-width:240px"><strong>손익계산서 엑셀</strong><span class="file-name" id="ldPlName">파일 선택</span><input type="file" id="ldPlFile" accept=".xlsx,.xls"></label>
-        </div>
-        <div id="ldPlPrev" style="margin:8px 0 12px"></div>
-        <div class="ld-row"><button class="primary" id="ldPlGo" disabled>손익 자료 저장</button><span id="ldPlMsg" class="ld-note"></span></div>
-      </div>
-
-      <div class="panel" id="ldPartnerPanel">
-        <div class="panel-header"><h2 style="font-size:15px">①-2 거래처별 기초잔액 올리기 (거래처원장 잔액, 2025년 말)</h2></div>
-        <p class="ld-note">더존 <b>거래처원장(잔액)</b> 엑셀(.xls 그대로 가능)입니다. 은행 계좌처럼 보통예금 아래 거래처로 구분된 항목의 계좌별 기초잔액과, 이후 미수·미지급 현황의 기초가 됩니다. 같은 기준일을 다시 올리면 교체됩니다. 손익 계정은 기초가 필요 없어 저장하지 않습니다.</p>
-        <div class="ld-row" style="margin-top:8px">
-          <label>기준일 <input type="date" id="ldPoDate" value="2025-12-31"></label>
-          <label class="upload-card" for="ldPoFile" style="min-width:240px"><strong>거래처원장(잔액) 엑셀</strong><span class="file-name" id="ldPoName">파일 선택</span><input type="file" id="ldPoFile" accept=".xlsx,.xls"></label>
-        </div>
-        <div id="ldPoPrev" style="margin:8px 0 12px"></div>
-        <div class="ld-row"><button class="primary" id="ldPoGo" disabled>거래처별 기초잔액 저장</button><span id="ldPoMsg" class="ld-note"></span></div>
-      </div>
-
-      <div class="panel" id="ldOpenPanel">
-        <div class="panel-header"><h2 style="font-size:15px">① 기초잔액 올리기 (2025년 말 이월 시산표)</h2></div>
-        <p class="ld-note">더존의 2025년 말 합계잔액시산표(또는 재무상태표 이월 기준 계정별 잔액) 엑셀입니다. 같은 기준일을 다시 올리면 통째로 교체됩니다. 손익 계정은 새 회계연도에 0으로 시작하므로 영향을 주지 않습니다.</p>
-        <div class="ld-row" style="margin-top:8px">
-          <label>기준일 <input type="date" id="ldOpDate" value="2025-12-31"></label>
-          <label class="upload-card" for="ldOpFile" style="min-width:240px"><strong>기초잔액 엑셀</strong><span class="file-name" id="ldOpName">파일 선택</span><input type="file" id="ldOpFile" accept=".xlsx,.xls"></label>
-        </div>
-        <div id="ldOpMap"></div><div id="ldOpPrev"></div>
-        <div class="ld-row"><button class="primary" id="ldOpGo" disabled>기초잔액 저장</button></div>
+        <div id="ldCurrent">${currentHtml(s)}</div>
       </div>
 
       <div class="panel" id="ldVoucherPanel">
@@ -469,6 +443,23 @@
         <p class="ld-note">전표를 올리면 새 계정이 자동으로 추가되며 분류는 추정값입니다. <b>자금현황에 포함할 현금·예금 계정에 체크</b>하고, 구분이 틀린 계정은 바로잡아 저장하세요. (단기금융상품·정기적금 등을 자금에 포함할지는 직접 정합니다.)</p>
         <div class="ld-row" style="margin:8px 0"><input type="text" id="ldAcFilter" placeholder="계정명·코드 검색"><label><input type="checkbox" id="ldAcCashOnly"> 현금성만</label><button class="primary" id="ldAcSave">변경 저장</button><span id="ldAcMsg" class="ld-note"></span></div>
         <div class="ld-scroll"><table class="table"><thead><tr><th>코드</th><th>계정과목</th><th>구분</th><th>현금성</th></tr></thead><tbody id="ldAcBody"></tbody></table></div>
+      </div>
+
+      <div class="panel" id="ldBasePanel">
+        <div class="panel-header"><h2 style="font-size:15px">2025년 기준 자료 (연 1회 · 같은 기준일·연도는 다시 올리면 교체)</h2></div>
+        <div class="ld-row" style="margin:6px 0"><label>기준일 <input type="date" id="ldOpDate" value="2025-12-31"></label><label>손익 회계연도 <input type="number" id="ldPlYear" style="width:90px" value="2025"></label><span class="ld-note">시산표를 먼저 올리면 거래처원장이 대조됩니다. 손익 두 파일은 순서 무관합니다.</span></div>
+        <div id="ldOpPanel" style="padding:8px 0;border-top:1px solid var(--border)">
+          <div class="ld-row"><label class="upload-card" for="ldOpFile" style="min-width:300px"><strong>합계잔액시산표 (기초잔액)</strong><span class="file-name" id="ldOpName">파일 선택</span><input type="file" id="ldOpFile" accept=".xlsx,.xls"></label><button class="primary" id="ldOpGo" disabled>저장</button></div>
+          <div id="ldOpMap"></div><div id="ldOpPrev"></div>
+        </div>
+        <div id="ldPartnerPanel" style="padding:8px 0;border-top:1px solid var(--border)">
+          <div class="ld-row"><label class="upload-card" for="ldPoFile" style="min-width:300px"><strong>거래처원장 (거래처별 잔액)</strong><span class="file-name" id="ldPoName">파일 선택</span><input type="file" id="ldPoFile" accept=".xlsx,.xls"></label><button class="primary" id="ldPoGo" disabled>저장</button><span id="ldPoMsg" class="ld-note"></span></div>
+          <input type="hidden" id="ldPoDate" value="2025-12-31"><div id="ldPoPrev"></div>
+        </div>
+        <div id="ldPlPanel" style="padding:8px 0;border-top:1px solid var(--border)">
+          <div class="ld-row"><label class="upload-card" for="ldPlFile" style="min-width:300px"><strong>손익계산서 (기간별·당기전기 각각)</strong><span class="file-name" id="ldPlName">파일 선택</span><input type="file" id="ldPlFile" accept=".xlsx,.xls"></label><button class="primary" id="ldPlGo" disabled>저장</button><span id="ldPlMsg" class="ld-note"></span></div>
+          <div id="ldPlPrev"></div>
+        </div>
       </div>`;
 
     q('#ldOpFile').onchange = async ev => {
@@ -496,7 +487,7 @@
     q('#ldPlGo').onclick = savePl;
     q('#ldPlYear').onchange = () => { if (PL.parsed) previewPl(); };
     q('#ldPoFile').onchange = onPartnerFile;
-    q('#ldPoDate').onchange = () => { if (P.parsed) previewPartner(); };
+    q('#ldOpDate').addEventListener('change', () => { q('#ldPoDate').value = q('#ldOpDate').value; if (P.parsed) previewPartner(); });
     q('#ldPoGo').onclick = savePartner;
     q('#ldVYear').onchange = () => { if (D.voucher) previewVouchers(); };
     q('#ldVcGo').onclick = uploadVouchers;
@@ -528,7 +519,7 @@
       const res = await apiPost({ action: 'opening_replace', as_of_date: asOf, file_name: D.opening.file.name, rows: D.openingRows.map(x => ({ account_code: x.account_code, account_name: x.account_name, balance: x.balance })) });
       state.loaded = {}; state.status = null;
       q('#ldOpPrev').innerHTML = `<p class="ld-ok">기초잔액 ${res.rows}개 계정을 저장했습니다.</p>`;
-      loadAccounts(); loadStatus().catch(() => {});
+      loadAccounts(); refreshCurrent();
     } catch (e) { q('#ldOpPrev').innerHTML = `<p class="ld-warn">${esc(e.message)}</p>`; go.disabled = false; }
   }
 
@@ -550,9 +541,10 @@
     if (r.errors.length) warns.push(`<span class="ld-warn">오류 ${r.errors.length}건 — 해결 전에는 업로드할 수 없습니다:<br>${r.errors.slice(0, 8).map(esc).join('<br>')}${r.errors.length > 8 ? '<br>…' : ''}</span>`);
     if (balDiff !== 0 || st.unbalanced) warns.push(`<span class="ld-warn">차대 불일치: 전체 차이 ${fmtSigned(balDiff)}, 전표 단위 불일치 ${st.unbalanced}건${st.unbalancedKeys.length ? ' (예: ' + esc(st.unbalancedKeys.slice(0, 3).join(', ')) + ')' : ''}. 일부 행만 뽑은 파일이거나 열 지정이 틀렸을 수 있습니다.</span>`);
     const sample = r.rows.slice(0, 6).map(x => `<tr><td>${x.voucher_date}</td><td>${esc(x.voucher_no)}</td><td>${esc(x.account_code)}</td><td>${esc(x.account_name)}</td><td class="num">${fmt(x.debit)}</td><td class="num">${fmt(x.credit)}</td><td>${esc(x.partner_name)}</td><td>${esc(x.summary)}</td></tr>`).join('');
+    const autoNote = st.autoCash ? `<p class="ld-note">입금·출금 전표 ${fmt(st.autoCash)}건은 파일에 상대계정(현금)이 없어 <b>현금(10100) 줄을 자동으로 추가</b>했습니다.</p>` : '';
     host.innerHTML = `
       <p class="ld-note">전표 ${fmt(st.count)}행 · 기간 ${esc(st.dateFrom || '-')} ~ ${esc(st.dateTo || '-')} · 차변 ${fmt(st.debit)} · 대변 ${fmt(st.credit)} · 제외된 줄 ${r.skipped}개(빈 줄·합계 줄)</p>
-      ${warns.length ? `<p>${warns.join('<br>')}</p>` : '<p class="ld-ok">✔ 차대 일치, 오류 없음</p>'}
+      ${autoNote}${warns.length ? `<p>${warns.join('<br>')}</p>` : '<p class="ld-ok">✔ 차대 일치, 오류 없음</p>'}
       <div class="ld-scroll" style="max-height:200px"><table class="table"><thead><tr><th>일자</th><th>번호</th><th>코드</th><th>계정</th><th class="num">차변</th><th class="num">대변</th><th>거래처</th><th>적요</th></tr></thead><tbody>${sample}</tbody></table></div>`;
     go.disabled = !(st.count && !r.errors.length);
   }
@@ -578,7 +570,7 @@
       D.voucher = null; D.voucherRows = null;
       q('#ldVcFile').value = ''; q('#ldVcName').textContent = '다음 파일 선택';
       q('#ldVcMap').innerHTML = ''; q('#ldVcPrev').innerHTML = '';
-      loadStatus().then(() => { state.loaded.data = true; }).catch(() => {});
+      refreshCurrent();
     } catch (e) {
       prog.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`;
       if (uploadId) { try { await apiPost({ action: 'upload_cancel', upload_id: uploadId }); } catch (e2) { /* 미확정 업로드는 자동 정리됨 */ } }
@@ -653,7 +645,7 @@
     try {
       const res = await apiPost({ action: 'pl_replace', kind: P0.kind, lines });
       msg.innerHTML = `<span class="ld-ok">저장했습니다: ${fmt(res.lines)}행 (${res.years.join(', ')}년)</span>`;
-      state.loaded = {}; state.status = null; loadStatus().catch(() => {});
+      refreshCurrent();
     } catch (e) { msg.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`; go.disabled = false; }
   }
 
@@ -664,7 +656,7 @@
     try {
       if (!state.status) await loadStatus();
       const reps = state.status.pl_reports || [];
-      if (!reps.length) { pane.innerHTML = '<p class="ld-note">손익 자료가 아직 없습니다. “데이터 관리” 탭 ①-3에서 손익계산서를 올려 주세요.</p>'; return; }
+      if (!reps.length) { pane.innerHTML = '<p class="ld-note">손익 자료가 아직 없습니다. “데이터 관리” 탭 맨 아래에서 손익계산서를 올려 주세요.</p>'; return; }
       const years = [...new Set(reps.map(r => r.year))].sort((a, b) => b - a);
       const year = yearSel || years[0];
       const has = (k, yr) => reps.some(r => r.kind === k && r.year === yr);
@@ -730,7 +722,7 @@
     let cmpHtml = '';
     try {
       const op = (await apiGet({ action: 'opening', as_of: date })).rows;
-      if (!op.length) cmpHtml = '<p class="ld-note">같은 기준일의 계정별 기초잔액이 아직 없어 합계 대조는 생략했습니다. (②를 먼저 올리면 대조됩니다)</p>';
+      if (!op.length) cmpHtml = '<p class="ld-note">같은 기준일의 계정별 기초잔액이 아직 없어 합계 대조는 생략했습니다. (시산표를 먼저 올리면 대조됩니다)</p>';
       else {
         const opMap = {}; op.forEach(o => { opMap[o.account_code] = Number(o.balance); });
         const diffs = Object.keys(sums).filter(c => opMap[c] !== undefined && Math.abs(sums[c] - opMap[c]) >= 1)
@@ -752,7 +744,7 @@
     try {
       const res = await apiPost({ action: 'partner_opening_replace', as_of_date: date, file_name: P.file.name, rows: P.rows });
       msg.innerHTML = `<span class="ld-ok">저장했습니다: ${fmt(res.rows)}행 (${esc(res.as_of_date)})</span>`;
-      state.loaded = {}; state.status = null; loadStatus().catch(() => {});
+      refreshCurrent();
     } catch (e) { msg.innerHTML = `<span class="ld-warn">${esc(e.message)}</span>`; go.disabled = false; }
   }
 
