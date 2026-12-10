@@ -408,6 +408,14 @@ def action_status():
     }
 
 
+def _rpc_or_none(name, params):
+    """138 마이그레이션 전이면 None"""
+    try:
+        return rpc(name, params)
+    except Exception:
+        return None
+
+
 def _rpc_or_empty(name, params):
     """137 마이그레이션 전에도 자금일보가 열리도록, 함수가 없으면 빈 결과로 대신한다."""
     try:
@@ -506,8 +514,8 @@ def action_fund(qs):
     (accounts, days), start_bal, tot, trs_rows = _par(
         lambda: build_daily(month_start, day),
         lambda: balances_asof(trend_from - datetime.timedelta(days=1)),
-        lambda: rpc("ledger_cash_daily_total", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()}),
-        lambda: rpc("ledger_cash_transfers", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()}))
+        lambda: _rpc_or_none("ledger_cash_daily_total_all", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()}),
+        lambda: _rpc_or_empty("ledger_cash_transfers_all", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()}))
     if not days:
         raise BadRequest("조회 기간이 올바르지 않습니다.")
     today = days[-1]
@@ -526,7 +534,12 @@ def action_fund(qs):
     month_open = days[0]["all_prev"]
 
     # 최근 90일 추이(합계 잔액)
-    start_total = sum(v for n, v in start_bal.values() if not _is_claim(n))
+    if tot is None:  # 138 SQL 실행 전: 예전 방식(어음·미수금 제외)으로 대신 계산
+        tot = rpc("ledger_cash_daily_total", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()})
+        trs_rows = rpc("ledger_cash_transfers", {"p_from": trend_from.isoformat(), "p_to": day.isoformat()})
+        start_total = sum(v for n, v in start_bal.values() if not _is_claim(n))
+    else:
+        start_total = sum(v for n, v in start_bal.values())
     trs = {r["d"]: num(r["amount"]) for r in trs_rows}
     tmap = {r["d"]: (num(r["debit"]), num(r["credit"])) for r in tot}
     trend = []
