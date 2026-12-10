@@ -408,6 +408,14 @@ def action_status():
     }
 
 
+def _rpc_or_empty(name, params):
+    """137 마이그레이션 전에도 자금일보가 열리도록, 함수가 없으면 빈 결과로 대신한다."""
+    try:
+        return rpc(name, params)
+    except Exception:
+        return []
+
+
 def build_daily(date_from, date_to):
     """기간 내 일별 자금 흐름(계좌=계정+거래처 단위). 반환: (accounts, days)"""
     # Supabase는 한 번에 1000행까지만 돌려주므로 15일씩 나눠서 조회 — 시작잔액·일별·이체 조회를 모두 동시에 실행
@@ -419,9 +427,10 @@ def build_daily(date_from, date_to):
     res = _par(
         lambda: rpc("ledger_cash_partner_balance", {"p_to": (date_from - datetime.timedelta(days=1)).isoformat()}),
         lambda: rpc("ledger_cash_transfers", {"p_from": date_from.isoformat(), "p_to": date_to.isoformat()}),
+        lambda: _rpc_or_empty("ledger_cash_transfers_all", {"p_from": date_from.isoformat(), "p_to": date_to.isoformat()}),
         *[(lambda c=c: rpc("ledger_cash_daily_p", {"p_from": c[0].isoformat(), "p_to": c[1].isoformat()})) for c in chunks])
-    start, trows = res[0], res[1]
-    daily = [r for part in res[2:] for r in part]
+    start, trows, trows_all = res[0], res[1], res[2]
+    daily = [r for part in res[3:] for r in part]
     names, subs, running = {}, {}, {}
     for r in start:
         k = f"{r['account_code']}|{r['partner_code']}"
@@ -430,6 +439,7 @@ def build_daily(date_from, date_to):
         running[k] = num(r["ending"])
 
     transfers = {r["d"]: num(r["amount"]) for r in trows}
+    transfers_all = {r["d"]: num(r["amount"]) for r in trows_all}
 
     by_day = {}
     for r in daily:
@@ -462,6 +472,7 @@ def build_daily(date_from, date_to):
             "in": gross_in - tr,
             "out": gross_out - tr,
             "transfer": tr,
+            "transfer_all": transfers_all.get(key, 0.0),
             "balance": sum(running[k] for k in liq_keys),
             "accounts": per,
             "has_activity": key in by_day,
