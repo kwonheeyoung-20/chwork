@@ -276,10 +276,10 @@
         ${emptyNotice()}
         <div id="ldFundSum" data-d="${esc(d.date)}">${fundSummaryHtml(d.date, groupsFromFund(d.accounts), null, null, true)}</div>
         <div class="ld-kp6">
-          <div class="ld3 c-blue"><div class="l"><span class="ic">▣</span>자금 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)} · 받을어음·미수금 제외</div></div>
+          <div class="ld3 c-blue"><div class="l"><span class="ic">▣</span>자금 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)}</div></div>
           <div class="ld3 ${chg >= 0 ? 'c-teal' : 'c-rose'}"><div class="l"><span class="ic">${chg >= 0 ? '▲' : '▼'}</span>전일 대비</div><div class="v">${fmtSigned(chg)}</div><div class="s">${esc(d.date)} (${dow(d.date)})</div></div>
-          <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>당일 입금</div><div class="v">${fmt(t.in)}</div><div class="s">계좌 간 이체 제외</div></div>
-          <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>당일 출금</div><div class="v">${fmt(t.out)}</div><div class="s">계좌 간 이체 제외</div></div>
+          <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>당일 입금</div><div class="v">${fmt(t.in)}</div><div class="s">내부 이동 제외</div></div>
+          <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>당일 출금</div><div class="v">${fmt(t.out)}</div><div class="s">내부 이동 제외</div></div>
           <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>이번 달 입금</div><div class="v">${fmt(t.month_in)}</div><div class="s">월초 잔액 ${fmt(t.month_open)}</div></div>
           <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>이번 달 출금</div><div class="v">${fmt(t.month_out)}</div><div class="s">순증감 ${fmtSigned(t.month_in - t.month_out)}</div></div>
         </div>
@@ -288,12 +288,12 @@
           <div class="table-wrap"><table class="table">
             <thead><tr><th>계좌(거래처)</th><th class="num">전일 잔액</th><th class="num">입금</th><th class="num">출금</th><th class="num">잔액</th></tr></thead>
             <tbody id="ldFundBody">${fundAcctRowsHtml(d.accounts)}
-            <tr><td><b>합계</b> <span class="ld-note">(받을어음·미수금 제외)</span></td><td class="num"><b>${fmt(t.prev_balance)}</b></td><td class="num"><b>${fmt(d.accounts.filter(a => !isClaimName(a.account)).reduce((s, a) => s + a.in, 0))}</b></td><td class="num"><b>${fmt(d.accounts.filter(a => !isClaimName(a.account)).reduce((s, a) => s + a.out, 0))}</b></td><td class="num"><b>${fmt(t.balance)}</b></td></tr>
+            <tr><td><b>합계</b> </td><td class="num"><b>${fmt(t.prev_balance)}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.in, 0))}</b></td><td class="num"><b>${fmt(d.accounts.reduce((s, a) => s + a.out, 0))}</b></td><td class="num"><b>${fmt(t.balance)}</b></td></tr>
             </tbody></table></div>
-          <p class="ld-note" style="margin-top:8px">계좌별 입금·출금에는 계좌 간 이체가 포함됩니다. 위 요약 숫자에서는 이체를 뺀 실제 입출금만 보여 줍니다.</p>
+          <p class="ld-note" style="margin-top:8px">계좌별 입금·출금은 증가·감소 전체입니다. 위 카드의 입금·출금은 계좌 간 이체와 어음·미수금 결제 같은 내부 이동을 뺀 금액입니다.</p>
         </div>
         <div class="panel ld-p3d">
-          <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이</h2></div>
+          <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이 <span class="ld-note">(어음·미수금 제외)</span></h2></div>
           <div class="ld-chart"><canvas id="ldTrend"></canvas></div>
         </div>`;
       // 환율·계약 정보는 화면을 먼저 보여 준 뒤 따로 불러와 채움
@@ -565,10 +565,10 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     const selName = sel ? (sel.branch !== undefined ? sel.branch : sel.cur !== undefined ? (sel.cur === '?' ? '통화 미표기' : sel.cur) : (sel.name || (S.groups.find(g => g.code === sel.code) || {}).name)) : '전체';
     q('#ldDBody').innerHTML = `
       <div class="ld-frow" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0 22px">
-        <div class="ld3 c-navy"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.all.prev)}</div><div class="s">현금·예금·단기금융 ${fmt(S.fund.prev)} · 어음·미수금 ${fmt(S.claim.prev)}</div></div>
+        <div class="ld3 c-navy"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.all.prev)}</div><div class="s">&nbsp;</div></div>
         <div class="ld3 c-gsolid"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
         <div class="ld3 c-rsolid"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
-        <div class="ld3 ${S.all.bal - S.all.prev >= 0 ? 'c-tsolid' : 'c-psolid'}"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.all.bal)}</div><div class="s">증감 ${fmtSigned(S.all.bal - S.all.prev)} · 현금·예금·단기금융 ${fmt(S.fund.bal)} + 어음·미수금 ${fmt(S.claim.bal)}</div></div>
+        <div class="ld3 ${S.all.bal - S.all.prev >= 0 ? 'c-tsolid' : 'c-psolid'}"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.all.bal)}</div><div class="s">증감 ${fmtSigned(S.all.bal - S.all.prev)}</div></div>
       </div>
       ${emptyNotice()}
       <div class="ld-onepage">
@@ -651,7 +651,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     let area = document.getElementById('ldPrintArea'); if (area) area.remove();
     area = document.createElement('div'); area.id = 'ldPrintArea';
     area.innerHTML = `<h1>자금일보</h1><div class="rp-sub">㈜창현 · 기준 ${esc(per)} · 단위: 원</div>
-      <div class="rp-cards"><div class="rp-card c1"><div class="l">${multi ? '기초' : '전일'}잔액</div><div class="v">${n(S.all.prev)}</div><div class="s">현금·예금·단기금융 ${n(S.fund.prev)}</div></div><div class="rp-card c2"><div class="l">입금</div><div class="v">+${n(S.flowIn)}</div><div class="s">내부 이동 ${n(S.transfer)} 제외</div></div><div class="rp-card c3"><div class="l">출금</div><div class="v">−${n(S.flowOut)}</div><div class="s">내부 이동 ${n(S.transfer)} 제외</div></div><div class="rp-card ${S.all.bal - S.all.prev >= 0 ? 'c4' : 'c5'}"><div class="l">잔액</div><div class="v">${n(S.all.bal)}</div><div class="s">증감 ${sg(S.all.bal - S.all.prev)}</div></div></div>
+      <div class="rp-cards"><div class="rp-card c1"><div class="l">${multi ? '기초' : '전일'}잔액</div><div class="v">${n(S.all.prev)}</div><div class="s">&nbsp;</div></div><div class="rp-card c2"><div class="l">입금</div><div class="v">+${n(S.flowIn)}</div><div class="s">내부 이동 ${n(S.transfer)} 제외</div></div><div class="rp-card c3"><div class="l">출금</div><div class="v">−${n(S.flowOut)}</div><div class="s">내부 이동 ${n(S.transfer)} 제외</div></div><div class="rp-card ${S.all.bal - S.all.prev >= 0 ? 'c4' : 'c5'}"><div class="l">잔액</div><div class="v">${n(S.all.bal)}</div><div class="s">증감 ${sg(S.all.bal - S.all.prev)}</div></div></div>
       <div class="rp-note">전일잔액 + 입금 − 출금 = 잔액. 입금·출금은 증가·감소 합계에서 내부 이동 ${n(S.transfer)}(계좌 간 이체 ${n(S.transferLiq)} + 어음·미수금 결제 ${n(S.transfer - S.transferLiq)})을 뺀 금액입니다.</div>
       <div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody></table></div>
       <div class="rp-grid"><div>${top('debit', '입금')}</div><div>${top('credit', '출금')}</div></div>
