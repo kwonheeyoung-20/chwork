@@ -80,6 +80,8 @@
     #section-ledger .c-gsolid .v,#section-ledger .c-rsolid .v,#section-ledger .c-tsolid .v,#section-ledger .c-psolid .v{text-shadow:0 2px 3px rgba(0,0,0,.4)}
     #section-ledger .c-gsolid .ic,#section-ledger .c-rsolid .ic,#section-ledger .c-tsolid .ic,#section-ledger .c-psolid .ic{background:rgba(255,255,255,.25)}
     #section-ledger .c-navy .v{text-shadow:0 2px 3px rgba(0,0,0,.4)} #section-ledger .c-navy .ic{background:rgba(255,255,255,.25)}
+    #section-ledger .c-slate{--bd:#c3ccda;--hi:#f6f8fb;--mid:#e6ebf2;--lo:#d3dbe6;--edge:rgba(70,90,120,.22);--sh:rgba(90,110,140,.3);--bar:#8593a8;--bar2:#b0bbcb;--tx:#4a5a70}
+    #section-ledger .ld3.big .v{font-size:27px} #section-ledger .ld-kp6 .ld3.big .v{font-size:30px}
     #section-ledger .c-blue{--bd:#6aa6e6;--hi:#f2f8ff;--mid:#d6e8fb;--lo:#b3d3f4;--edge:rgba(40,110,200,.28);--sh:rgba(31,99,184,.6);--bar:#1f63b8;--bar2:#4c93e6;--tx:#0b3a73}
     #section-ledger .c-sky{--bd:#7cc3e8;--hi:#f1fbff;--mid:#d4f0fb;--lo:#aee1f5;--edge:rgba(20,140,190,.28);--sh:rgba(14,140,196,.55);--bar:#0e8cc4;--bar2:#42b7e6;--tx:#07456a}
     #section-ledger .c-amber{--bd:#f0b259;--hi:#fff8e6;--mid:#ffe6b0;--lo:#fbd079;--edge:rgba(200,120,10,.3);--sh:rgba(214,130,10,.6);--bar:#d97a06;--bar2:#f2a63b;--tx:#5a3205}
@@ -90,6 +92,7 @@
     #section-ledger .c-teal{--bd:#59c2b0;--hi:#effcf9;--mid:#c3f0e7;--lo:#92e0d1;--edge:rgba(10,140,120,.3);--sh:rgba(10,150,130,.6);--bar:#0b8f7b;--bar2:#2fc2ab;--tx:#05453b}
     #section-ledger .c-rose{--bd:#e48fb3;--hi:#fff1f6;--mid:#fbcfe0;--lo:#f4a8c8;--edge:rgba(200,50,110,.3);--sh:rgba(205,50,115,.6);--bar:#c92a6d;--bar2:#ea6a9f;--tx:#6a1236}
     #section-ledger .ld-kp6{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:30px}
+    @media(min-width:1100px){#section-ledger .ld-kp6{grid-template-columns:1.65fr repeat(5,minmax(0,1fr))}}
     #section-ledger tr.ld-sub td{font-weight:700;cursor:default}
     #section-ledger tr.ld-sub-cash td,#section-ledger tr.ld-sub-fund td{background:#cfe0fa;color:#0f3a85;font-size:13.5px;border-top:3px double #5b8fe0;border-bottom:2px solid #5b8fe0}
     #section-ledger .ld-p3d{border-radius:16px;border:1px solid #dbe2ee;box-shadow:inset 0 2px 0 #fff,0 2px 3px rgba(15,23,42,.1),0 18px 32px -14px rgba(15,23,42,.4)}
@@ -276,7 +279,7 @@
         ${emptyNotice()}
         <div id="ldFundSum" data-d="${esc(d.date)}">${fundSummaryHtml(d.date, groupsFromFund(d.accounts), null, null, true)}</div>
         <div class="ld-kp6">
-          <div class="ld3 c-blue"><div class="l"><span class="ic">▣</span>자금 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)}</div></div>
+          <div class="ld3 c-navy big"><div class="l"><span class="ic">▣</span>자금 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)}</div></div>
           <div class="ld3 ${chg >= 0 ? 'c-teal' : 'c-rose'}"><div class="l"><span class="ic">${chg >= 0 ? '▲' : '▼'}</span>전일 대비</div><div class="v">${fmtSigned(chg)}</div><div class="s">${esc(d.date)} (${dow(d.date)})</div></div>
           <div class="ld3 c-green"><div class="l"><span class="ic">↓</span>당일 입금</div><div class="v">${fmt(t.in)}</div><div class="s">내부 이동 제외</div></div>
           <div class="ld3 c-red"><div class="l"><span class="ic">↑</span>당일 출금</div><div class="v">${fmt(t.out)}</div><div class="s">내부 이동 제외</div></div>
@@ -565,10 +568,10 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     const selName = sel ? (sel.branch !== undefined ? sel.branch : sel.cur !== undefined ? (sel.cur === '?' ? '통화 미표기' : sel.cur) : (sel.name || (S.groups.find(g => g.code === sel.code) || {}).name)) : '전체';
     q('#ldDBody').innerHTML = `
       <div class="ld-frow" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0 22px">
-        <div class="ld3 c-navy"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.all.prev)}</div><div class="s">&nbsp;</div></div>
+        <div class="ld3 c-slate"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.all.prev)}</div><div class="s">&nbsp;</div></div>
         <div class="ld3 c-gsolid"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
         <div class="ld3 c-rsolid"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
-        <div class="ld3 ${S.all.bal - S.all.prev >= 0 ? 'c-tsolid' : 'c-psolid'}"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.all.bal)}</div><div class="s">증감 ${fmtSigned(S.all.bal - S.all.prev)}</div></div>
+        <div class="ld3 c-navy big"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.all.bal)}</div><div class="s">증감 ${fmtSigned(S.all.bal - S.all.prev)}</div></div>
       </div>
       ${emptyNotice()}
       <div class="ld-onepage">
@@ -615,7 +618,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
           #ldPrintArea .rp-sub{color:#555;margin-bottom:8px} #ldPrintArea,#ldPrintArea *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
           #ldPrintArea .rp-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0 4px}
           #ldPrintArea .rp-card{border-radius:6px;padding:9px 11px;color:#fff;border-bottom:3px solid rgba(0,0,0,.28)} #ldPrintArea .rp-card .l{font-size:9.5px;font-weight:700} #ldPrintArea .rp-card .v{font-size:15px;font-weight:800;margin-top:3px;letter-spacing:-.3px} #ldPrintArea .rp-card .s{font-size:8px;margin-top:2px;opacity:.95}
-          #ldPrintArea .rp-card.c1{background:#1f4fa8} #ldPrintArea .rp-card.c2{background:#2a9a30} #ldPrintArea .rp-card.c3{background:#d03232} #ldPrintArea .rp-card.c4{background:#0b9480} #ldPrintArea .rp-card.c5{background:#c42a72}
+          #ldPrintArea .rp-card.c1{background:#e3e8f0;color:#4a5a70;border-bottom-color:#b9c3d2} #ldPrintArea .rp-card.c2{background:#2a9a30} #ldPrintArea .rp-card.c3{background:#d03232} #ldPrintArea .rp-card.c4,#ldPrintArea .rp-card.c5{background:#0a2a63;border-bottom-color:#04163a} #ldPrintArea .rp-card.c4 .v,#ldPrintArea .rp-card.c5 .v{font-size:19px}
           #ldPrintArea .rp-note{font-size:8.5px;color:#555;margin:0 0 6px}
           #ldPrintArea .rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
           #ldPrintArea table{width:100%;border-collapse:collapse} #ldPrintArea th,#ldPrintArea td{border-bottom:1px solid #ccc;padding:3px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
