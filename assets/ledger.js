@@ -293,7 +293,7 @@
           <p class="ld-note" style="margin-top:8px">계좌별 입금·출금은 증가·감소 전체입니다. 위 카드의 입금·출금은 계좌 간 이체와 어음·미수금 결제 같은 내부 이동을 뺀 금액입니다.</p>
         </div>
         <div class="panel ld-p3d">
-          <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이 <span class="ld-note">(어음·미수금 제외)</span></h2></div>
+          <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이</h2></div>
           <div class="ld-chart"><canvas id="ldTrend"></canvas></div>
         </div>`;
       // 환율·계약 정보는 화면을 먼저 보여 준 뒤 따로 불러와 채움
