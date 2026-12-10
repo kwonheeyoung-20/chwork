@@ -396,7 +396,9 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     groups.sort((a, b) => order[a.kind] - order[b.kind] || a.code.localeCompare(b.code));
     const cash = sum(groups.filter(g => g.kind === 'cash')), fund = sum(groups.filter(g => g.kind !== 'claim')), claim = sum(groups.filter(g => g.kind === 'claim')), all = sum(groups);
     const tot = fund;
-    return { groups, tot, cash, fund, claim, all, flowIn: d.days.reduce((s, x) => s + x.in, 0), flowOut: d.days.reduce((s, x) => s + x.out, 0), transfer: d.days.reduce((s, x) => s + x.transfer, 0), prev: first.prev_balance, bal: last.balance };
+    const tLiq = d.days.reduce((s, x) => s + (x.transfer || 0), 0), tAll = d.days.reduce((s, x) => s + (x.transfer_all != null ? x.transfer_all : (x.transfer || 0)), 0);
+    return { groups, tot, cash, fund, claim, all, flowIn: all.inn - tAll, flowOut: all.out - tAll, transfer: tAll, transferLiq: tLiq, prev: first.prev_balance, bal: last.balance,
+      gap: (all.prev + (all.inn - tAll) - (all.out - tAll)) - all.bal };
   }
 
   const fxFmt = n => (n == null || isNaN(n)) ? '-' : Number(n).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -564,8 +566,8 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     q('#ldDBody').innerHTML = `
       <div class="ld-frow" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0 22px">
         <div class="ld3 c-navy"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.all.prev)}</div><div class="s">현금·예금·단기금융 ${fmt(S.fund.prev)} · 어음·미수금 ${fmt(S.claim.prev)}</div></div>
-        <div class="ld3 c-gsolid"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">어음·미수금 제외${S.transfer ? ` · 계좌 간 이체 ${fmt(S.transfer)} 제외` : ''}</div></div>
-        <div class="ld3 c-rsolid"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">어음·미수금 제외${S.transfer ? ` · 계좌 간 이체 ${fmt(S.transfer)} 제외` : ''}</div></div>
+        <div class="ld3 c-gsolid"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
+        <div class="ld3 c-rsolid"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
         <div class="ld3 ${S.all.bal - S.all.prev >= 0 ? 'c-tsolid' : 'c-psolid'}"><div class="l"><span class="ic">◆</span>잔액</div><div class="v">${fmt(S.all.bal)}</div><div class="s">증감 ${fmtSigned(S.all.bal - S.all.prev)} · 현금·예금·단기금융 ${fmt(S.fund.bal)} + 어음·미수금 ${fmt(S.claim.bal)}</div></div>
       </div>
       ${emptyNotice()}
@@ -574,7 +576,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr><th>계정 / 계좌</th><th class="num">${multi ? '기초잔액' : '전일잔액'}</th><th class="num">증가</th><th class="num">감소</th><th class="num">잔액</th></tr></thead>
           <tbody id="ldDLeft">${left}</tbody>
           </table></div>
-          <p class="ld-note" style="margin:8px 4px 0">상단 전일잔액·잔액 카드 = 자금 소계. 입금·출금 카드는 어음·미수금과 계좌 간 이체를 뺀 금액입니다.</p>
+          <p class="ld-note" style="margin:8px 4px 0">전일잔액 + 입금 − 출금 = 잔액. 입금·출금은 증가·감소 합계에서 내부 이동(계좌 간 이체 ${fmt(S.transferLiq)} + 어음·미수금 결제 ${fmt(S.transfer - S.transferLiq)})을 뺀 금액입니다.${Math.abs(S.gap) > 1 ? ` <b style="color:#c00">⚠ 차이 ${fmt(S.gap)}원 — 서버·SQL 137 반영 여부를 확인하세요.</b>` : ''}</p>
         </div>
         <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip" style="background:linear-gradient(180deg,#42b7e6,#0e8cc4)">입출금</span> 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
@@ -649,8 +651,8 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     let area = document.getElementById('ldPrintArea'); if (area) area.remove();
     area = document.createElement('div'); area.id = 'ldPrintArea';
     area.innerHTML = `<h1>자금일보</h1><div class="rp-sub">㈜창현 · 기준 ${esc(per)} · 단위: 원</div>
-      <div class="rp-cards"><div class="rp-card c1"><div class="l">${multi ? '기초' : '전일'}잔액</div><div class="v">${n(S.all.prev)}</div><div class="s">현금·예금·단기금융 ${n(S.fund.prev)}</div></div><div class="rp-card c2"><div class="l">입금</div><div class="v">+${n(S.flowIn)}</div><div class="s">어음·미수금 제외</div></div><div class="rp-card c3"><div class="l">출금</div><div class="v">−${n(S.flowOut)}</div><div class="s">어음·미수금 제외</div></div><div class="rp-card ${S.all.bal - S.all.prev >= 0 ? 'c4' : 'c5'}"><div class="l">잔액</div><div class="v">${n(S.all.bal)}</div><div class="s">증감 ${sg(S.all.bal - S.all.prev)}</div></div></div>
-      <div class="rp-note">${S.transfer ? `입금·출금은 어음·미수금과 계좌 간 이체 ${n(S.transfer)}을 제외한 금액입니다.` : '입금·출금은 어음·미수금을 제외한 금액입니다.'}</div>
+      <div class="rp-cards"><div class="rp-card c1"><div class="l">${multi ? '기초' : '전일'}잔액</div><div class="v">${n(S.all.prev)}</div><div class="s">현금·예금·단기금융 ${n(S.fund.prev)}</div></div><div class="rp-card c2"><div class="l">입금</div><div class="v">+${n(S.flowIn)}</div><div class="s">내부 이동 ${n(S.transfer)} 제외</div></div><div class="rp-card c3"><div class="l">출금</div><div class="v">−${n(S.flowOut)}</div><div class="s">내부 이동 ${n(S.transfer)} 제외</div></div><div class="rp-card ${S.all.bal - S.all.prev >= 0 ? 'c4' : 'c5'}"><div class="l">잔액</div><div class="v">${n(S.all.bal)}</div><div class="s">증감 ${sg(S.all.bal - S.all.prev)}</div></div></div>
+      <div class="rp-note">전일잔액 + 입금 − 출금 = 잔액. 입금·출금은 증가·감소 합계에서 내부 이동 ${n(S.transfer)}(계좌 간 이체 ${n(S.transferLiq)} + 어음·미수금 결제 ${n(S.transfer - S.transferLiq)})을 뺀 금액입니다.</div>
       <div><h2>계정·계좌별 증감</h2><table><thead><tr><th>계정 / 계좌</th><th class="n">${multi ? '기초' : '전일'}잔액</th><th class="n">증가</th><th class="n">감소</th><th class="n">잔액</th></tr></thead><tbody>${trs}</tbody></table></div>
       <div class="rp-grid"><div>${top('debit', '입금')}</div><div>${top('credit', '출금')}</div></div>
       ${fxHtml}
