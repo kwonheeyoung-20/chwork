@@ -456,11 +456,14 @@ def build_daily(date_from, date_to):
     while d <= date_to:
         key = d.isoformat()
         prev_total = sum(running[k] for k in liq_keys)
-        gross_in = gross_out = 0.0
+        all_prev = sum(running[k] for k in keys)
+        gross_in = gross_out = all_in = all_out = 0.0
         per = {}
         for k in keys:
             dr, cr = by_day.get(key, {}).get(k, (0.0, 0.0))
             running[k] += dr - cr
+            all_in += dr
+            all_out += cr
             if not _is_claim(subs.get(k)):
                 gross_in += dr
                 gross_out += cr
@@ -473,6 +476,10 @@ def build_daily(date_from, date_to):
             "out": gross_out - tr,
             "transfer": tr,
             "transfer_all": transfers_all.get(key, 0.0),
+            "all_prev": all_prev,
+            "all_in": all_in - transfers_all.get(key, 0.0),
+            "all_out": all_out - transfers_all.get(key, 0.0),
+            "all_balance": sum(running[k] for k in keys),
             "balance": sum(running[k] for k in liq_keys),
             "accounts": per,
             "has_activity": key in by_day,
@@ -513,9 +520,10 @@ def action_fund(qs):
             "code": a["code"], "name": a["name"], "account": a.get("account", ""), "prev_balance": prev,
             "in": t["in"], "out": t["out"], "balance": t["balance"],
         })
-    month_in = sum(x["in"] for x in days)
-    month_out = sum(x["out"] for x in days)
-    month_open = days[0]["prev_balance"]
+    # 카드는 자금일보와 같은 기준(현금·예금·단기금융 + 받을어음·미수금, 내부 이동 제외)
+    month_in = sum(x["all_in"] for x in days)
+    month_out = sum(x["all_out"] for x in days)
+    month_open = days[0]["all_prev"]
 
     # 최근 90일 추이(합계 잔액)
     start_total = sum(v for n, v in start_bal.values() if not _is_claim(n))
@@ -536,9 +544,9 @@ def action_fund(qs):
         "ok": True,
         "date": day.isoformat(),
         "total": {
-            "balance": today["balance"], "prev_balance": prev_balance,
-            "change": today["balance"] - prev_balance,
-            "in": today["in"], "out": today["out"],
+            "balance": today["all_balance"], "prev_balance": today["all_prev"],
+            "change": today["all_balance"] - today["all_prev"],
+            "in": today["all_in"], "out": today["all_out"],
             "month_in": month_in, "month_out": month_out, "month_open": month_open,
         },
         "accounts": acct_rows,
