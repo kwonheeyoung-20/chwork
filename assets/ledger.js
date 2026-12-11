@@ -1869,6 +1869,23 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     };
   };
 
+  // 카드 숫자가 칸보다 넓으면 칸에 맞을 때까지 글자를 줄임(창 크기를 바꾸거나 새로 그릴 때마다)
+  function fitCardValues() {
+    document.querySelectorAll('#section-ledger .ld3 .v').forEach(v => {
+      if (!v.offsetParent) return;
+      v.style.fontSize = '';
+      let size = parseFloat(getComputedStyle(v).fontSize) || 22;
+      while (v.scrollWidth > v.clientWidth + 1 && size > 11) { size -= 1; v.style.fontSize = size + 'px'; }
+    });
+  }
+  (function () {
+    let raf = 0;
+    const run = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitCardValues); };
+    window.addEventListener('resize', run);
+    const root = document.getElementById('section-ledger');
+    if (root) new MutationObserver(run).observe(root, { childList: true, subtree: true });
+  })();
+
   window.mcFillFromLedger = async function () {
     const say = (m, t) => { if (window.showMcStatus) window.showMcStatus(m, t); };
     const base = (document.getElementById('mcBaseDate') || {}).value;
