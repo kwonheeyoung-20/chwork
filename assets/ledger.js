@@ -122,6 +122,17 @@
     #section-ledger tr.ld-detail td{background:var(--bg);font-size:12px}
     #section-ledger .ld-chart{position:relative;height:280px}
     #section-ledger #ldOpPrev,#section-ledger #ldVcPrev,#section-ledger #ldVMap{margin-bottom:12px}
+    /* 카드 슬림화: 높이·그림자·광택을 줄여 화면에서 차지하는 비율을 낮춤 */
+    #section-ledger .ld3{padding:9px 14px 9px;border-radius:12px}
+    #section-ledger .ld3:before{height:4px}
+    #section-ledger .ld3:after{display:none}
+    #section-ledger .ld3:hover{transform:none}
+    #section-ledger .ld3 .ic{width:22px;height:22px;border-radius:7px;font-size:11px;margin-right:6px;box-shadow:0 2px 4px var(--sh),inset 0 1px 0 rgba(255,255,255,.4)}
+    #section-ledger .ld3 .l{font-size:12px;margin-top:2px}
+    #section-ledger .ld3 .v{font-size:19px;margin-top:4px}
+    #section-ledger .ld3 .s{font-size:10.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #section-ledger .ld3.big .v{font-size:22px} #section-ledger .ld-kp6 .ld3.big .v{font-size:24px}
+    #section-ledger .ld-frow{gap:10px} #section-ledger .ld-kp6{gap:10px;margin-top:14px}
     @media screen and (max-width:700px){
       #section-ledger .ld-pane>*,#section-ledger #ldFundSum>*,#section-ledger .panel,#section-ledger .ld-g-fund,#section-ledger .ld-g-claim,#section-ledger .ld-g-save{min-width:0;max-width:100%}
       #section-ledger .ld-onepage,#section-ledger .ld-onepage.ld-cmpgrid,#section-ledger .ld-fgrp{grid-template-columns:minmax(0,1fr)!important}
@@ -132,7 +143,7 @@
       #section-ledger .ld3 .l{font-size:12px;white-space:normal}
       #section-ledger .ld3 .v,#section-ledger .ld-kp6 .ld3.big .v{font-size:clamp(15px,4.8vw,20px);white-space:nowrap;letter-spacing:-.3px}
       #section-ledger .ld3.big .v,#section-ledger .ld-kp6 .ld3.big .v{font-size:clamp(18px,6.2vw,25px)}
-      #section-ledger .ld3 .s{font-size:11px;word-break:keep-all;overflow-wrap:anywhere}
+      #section-ledger .ld3 .s{font-size:11px;word-break:keep-all;overflow-wrap:anywhere;white-space:normal;overflow:visible}
       #section-ledger .table th,#section-ledger .table td{padding:6px 7px;font-size:12px}
       #section-ledger .ld-t{max-width:110px}
       #section-ledger .ld-2col{grid-template-columns:minmax(0,1fr)!important}
@@ -242,9 +253,9 @@
       : (fxNote ? `<p class="ld-note">${esc(fxNote)}</p>` : '');
     return `<div class="ld-fgrp">
         <div class="ld-g-fund"><div class="ld-fcap"><i></i>가용자금 <span style="font-weight:500;opacity:.8">(바로 쓸 수 있는 돈)</span></div><div class="ld-frow" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-          <div class="ld3 c-navy"><div class="l"><span class="ic">◆</span>가용자금 합계</div><div class="v">${fmt(avail)}</div><div class="s">장부 기준${fxDiff ? ` · 환율 반영 시 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}</div></div>
+          <div class="ld3 c-navy"><div class="l"><span class="ic">◆</span>가용자금 합계</div><div class="v">${fmt(avail)}</div><div class="s" title="장부 기준 금액입니다.${fxDiff ? ` 외화를 현재환율로 평가하면 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}">${fxDiff ? `환율 반영 ${fmt(availEval)}` : '장부 기준'}</div></div>
           <div class="ld3 c-blue"><div class="l"><span class="ic">₩</span>현금</div><div class="v">${fmt(sum.cash)}</div>${sum.other ? `<div class="s" title="${esc(otherNames.join(' / '))}">그 외 현금성 계정 ${fmt(sum.other)}: ${esc(otherNames.join(', '))}</div>` : '<div class="s">&nbsp;</div>'}</div>
-          <div class="ld3 c-sky"><div class="l"><span class="ic">▣</span>예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxBook)}</div><div class="s">보통 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}${fxDiff ? `<br>외화 현재환율 평가 ${fmt(fxVal)} (${fmtSigned(fxDiff)})` : ''}</div></div>
+          <div class="ld3 c-sky"><div class="l"><span class="ic">▣</span>예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxBook)}</div><div class="s" title="보통 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}${fxDiff ? ` · 외화 현재환율 평가 ${fmt(fxVal)} (${fmtSigned(fxDiff)})` : ''}">보통 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}</div></div>
         </div></div>
         <div class="ld-g-claim"><div class="ld-fcap"><i></i>회수예정자금 <span style="font-weight:500;opacity:.8">(받을어음·미수금)</span></div><div class="ld-frow" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <div class="ld3 c-amber"><div class="l"><span class="ic">≡</span>받을어음</div><div class="v">${fmt(sum.bill)}</div><div class="s">&nbsp;</div></div>
@@ -596,7 +607,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
     }).join('');
     const selName = sel ? (sel.branch !== undefined ? sel.branch : sel.cur !== undefined ? (sel.cur === '?' ? '통화 미표기' : sel.cur) : (sel.name || (S.groups.find(g => g.code === sel.code) || {}).name)) : '전체';
     q('#ldDBody').innerHTML = `
-      <div class="ld-frow" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0 22px">
+      <div class="ld-frow" style="grid-template-columns:repeat(4,minmax(0,1fr));margin:8px 0 14px">
         <div class="ld3 c-slate"><div class="l"><span class="ic">▣</span>${multi ? '기초' : '전일'}잔액</div><div class="v">${fmt(S.all.prev)}</div><div class="s">&nbsp;</div></div>
         <div class="ld3 c-gsolid"><div class="l"><span class="ic">↓</span>입금</div><div class="v">+${fmt(S.flowIn)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
         <div class="ld3 c-rsolid"><div class="l"><span class="ic">↑</span>출금</div><div class="v">−${fmt(S.flowOut)}</div><div class="s">${S.transfer ? `내부 이동 ${fmt(S.transfer)} 제외` : '내부 이동 없음'}</div></div>
