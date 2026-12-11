@@ -590,7 +590,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
         <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip" style="background:linear-gradient(180deg,#42b7e6,#0e8cc4)">입출금</span> 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
           <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
           <tbody>${lrows || `<tr><td colspan="${multi ? 6 : 5}" class="ld-note">이 기간의 입출금 내역이 없습니다.</td></tr>`}</tbody>
-          <tfoot><tr><td colspan="${multi ? 4 : 3}"><b>합 계</b> <span class="ld-note">${sel ? '(왼쪽 증가·감소와 같은 기준)' : '(계좌 간 이체 제외)'}</span></td><td class="num"><b>${fmt(tin)}</b></td><td class="num"><b>${fmt(tout)}</b></td></tr></tfoot></table></div>
+          <tfoot><tr><td colspan="${multi ? 4 : 3}"><b>합 계</b> <span class="ld-note">${sel ? '(왼쪽 증가·감소와 같은 기준)' : '(내부 이동 제외)'}</span></td><td class="num"><b>${fmt(tin)}</b></td><td class="num"><b>${fmt(tout)}</b></td></tr></tfoot></table></div>
           ${DY.lines.truncated ? '<p class="ld-warn" style="margin-top:6px">내역이 1,000건을 넘어 일부만 보입니다. 기간을 줄여 주세요.</p>' : ''}
         </div>
       </div>
