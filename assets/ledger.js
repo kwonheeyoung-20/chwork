@@ -351,7 +351,7 @@
   }
 
   /* ═════════ 2) 자금일보 (한 장) ═════════ */
-  const DY = { sel: null, data: null, lines: null };
+  const DY = { sel: null, data: null, lines: null, sort: 'seq' };
   const BANK_RE = /예금|금융상품|적금/;
 
   async function renderDaily(from, to) {
@@ -428,6 +428,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
 
   function lineMatches(l, sel) {
     if (!sel) return true;
+    if (l.is_residual) return false;   // 차액 줄은 왼쪽 증가·감소에 이미 포함되어 있어 계정을 고르면 숨김
     if (l.account_code !== sel.code) return false;
     if (sel.branch !== undefined) return (sel.branch === '(기초잔액)') ? false : branchOfJs(l.partner_name, l.summary) === sel.branch;
     if (sel.cur !== undefined) return (parseFxJs(l.summary) || '?') === sel.cur;
@@ -562,14 +563,18 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
       }
       return h;
     }).join('');
-    const shown = DY.lines.lines.filter(l => lineMatches(l, sel));
+    let shown = DY.lines.lines.filter(l => lineMatches(l, sel));
+    if (DY.sort === 'acct') {   // 계정과목(코드)별 → 같은 계정 안에서는 입력순(일자·전표번호·줄번호). 차액 줄은 맨 뒤
+      const ord = new Map(shown.map((l, i) => [l, i]));
+      shown = shown.slice().sort((a, b) => String(a.account_code || '').localeCompare(String(b.account_code || '')) || ord.get(a) - ord.get(b));
+    }
     let tin = 0, tout = 0;
     const lrows = shown.map(l => {
       const tr = l.is_transfer, inn = l.debit > 0 ? l.debit : 0, out = l.credit > 0 ? l.credit : 0;
       if (!tr || sel) { tin += inn; tout += out; }   // 항목을 골랐을 때는 왼쪽 증가·감소와 같은 기준(이체 포함)
       const summ = lineSumm(l);
-      const acct = l.partner_name || l.account_name;
-      return `<tr style="${tr ? 'color:var(--text-muted)' : ''}">${multi ? `<td>${esc(l.d.slice(5))}</td>` : ''}<td class="ld-t" title="${esc(l.account_name + ' ' + (l.partner_name || ''))}">${esc(acct)}</td><td class="ld-t" title="${esc(l.counter_partner || '')}">${esc(l.counter_partner || '')}</td><td class="ld-t" style="max-width:170px" title="${esc(summ)}">${esc(summ)}${tr ? ' [이체]' : ''}</td><td class="num">${inn ? fmt(inn) : ''}</td><td class="num">${out ? fmt(out) : ''}</td></tr>`;
+      const acct = l.is_residual ? '수수료 등 차액' : (l.partner_name || l.account_name);
+      return `<tr style="${tr ? 'color:var(--text-muted)' : ''}">${multi ? `<td>${esc(l.d.slice(5))}</td>` : ''}<td class="ld-t" style="max-width:96px" title="${esc(l.account_name)}">${esc(l.account_name)}</td><td class="ld-t" title="${esc(l.account_name + ' ' + (l.partner_name || ''))}">${esc(acct)}</td><td class="ld-t" title="${esc(l.counter_partner || l.counter || '')}">${esc(l.counter_partner || (l.is_residual ? l.counter : '') || '')}</td><td class="ld-t" style="max-width:170px" title="${esc(summ)}">${l.is_residual ? '[차액] ' : ''}${esc(summ)}${tr ? ' [이체]' : ''}</td><td class="num">${inn ? fmt(inn) : ''}</td><td class="num">${out ? fmt(out) : ''}</td></tr>`;
     }).join('');
     const selName = sel ? (sel.branch !== undefined ? sel.branch : sel.cur !== undefined ? (sel.cur === '?' ? '통화 미표기' : sel.cur) : (sel.name || (S.groups.find(g => g.code === sel.code) || {}).name)) : '전체';
     q('#ldDBody').innerHTML = `
@@ -587,10 +592,10 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
           </table></div>
           <p class="ld-note" style="margin:8px 4px 0">전일잔액 + 입금 − 출금 = 잔액. 입금·출금은 증가·감소 합계에서 내부 이동(계좌 간 이체 ${fmt(S.transferLiq)} + 어음·미수금 결제 ${fmt(S.transfer - S.transferLiq)})을 뺀 금액입니다.${Math.abs(S.gap) > 1 ? ` <b style="color:#c00">⚠ 차이 ${fmt(S.gap)}원 — 서버·SQL 137 반영 여부를 확인하세요.</b>` : ''}</p>
         </div>
-        <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip" style="background:linear-gradient(180deg,#42b7e6,#0e8cc4)">입출금</span> 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span></h2></div>
-          <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
-          <tbody>${lrows || `<tr><td colspan="${multi ? 6 : 5}" class="ld-note">이 기간의 입출금 내역이 없습니다.</td></tr>`}</tbody>
-          <tfoot><tr><td colspan="${multi ? 4 : 3}"><b>합 계</b> <span class="ld-note">${sel ? '(왼쪽 증가·감소와 같은 기준)' : '(내부 이동 제외)'}</span></td><td class="num"><b>${fmt(tin)}</b></td><td class="num"><b>${fmt(tout)}</b></td></tr></tfoot></table></div>
+        <div class="panel ld-dense ld-p3d"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip" style="background:linear-gradient(180deg,#42b7e6,#0e8cc4)">입출금</span> 내역 · ${esc(selName)} <span class="ld-note">${sel ? '(다시 누르면 전체)' : ''}</span> <button type="button" id="ldSortBtn" class="btn btn-sm" style="margin-left:8px;font-size:12px;padding:2px 10px" title="입출금 내역 정렬 방식 바꾸기">정렬: ${DY.sort === 'acct' ? '계정과목별' : '입력순'}</button></h2></div>
+          <div class="ld-scroll ld-fit"><table class="table"><thead><tr>${multi ? '<th>일자</th>' : ''}<th>계정과목</th><th>계좌</th><th>상대 거래처</th><th>적요</th><th class="num">입금</th><th class="num">출금</th></tr></thead>
+          <tbody>${lrows || `<tr><td colspan="${multi ? 7 : 6}" class="ld-note">이 기간의 입출금 내역이 없습니다.</td></tr>`}</tbody>
+          <tfoot><tr><td colspan="${multi ? 5 : 4}"><b>합 계</b> <span class="ld-note">${sel ? '(왼쪽 증가·감소와 같은 기준)' : '(내부 이동 제외)'}</span></td><td class="num"><b>${fmt(tin)}</b></td><td class="num"><b>${fmt(tout)}</b></td></tr></tfoot></table></div>
           ${DY.lines.truncated ? '<p class="ld-warn" style="margin-top:6px">내역이 1,000건을 넘어 일부만 보입니다. 기간을 줄여 주세요.</p>' : ''}
         </div>
       </div>
@@ -605,6 +610,7 @@ const isClaimName = n => /미수|받을어음/.test(n || '');
       DY.sel = same ? null : next;
       drawDaily();
     };
+    const sb = q('#ldSortBtn'); if (sb) sb.onclick = () => { DY.sort = DY.sort === 'acct' ? 'seq' : 'acct'; drawDaily(); };
     bindFxPanel();
   }
 
