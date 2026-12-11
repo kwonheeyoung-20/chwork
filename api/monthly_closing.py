@@ -905,8 +905,11 @@ def action_daily(qs):
 def action_lines(qs):
     date_to = parse_date(qs.get("to", [""])[0], "to")
     date_from = parse_date(qs.get("from", [""])[0], "from")
-    rows = rpc("ledger_cash_lines", {
-        "p_from": date_from.isoformat(), "p_to": date_to.isoformat(), "p_limit": 1000})
+    args = {"p_from": date_from.isoformat(), "p_to": date_to.isoformat(), "p_limit": 1000}
+    try:
+        rows = rpc("ledger_cash_lines_all", args)   # 139: 카드·수수료 등 차액 줄 포함, 위 카드와 같은 기준
+    except Exception:
+        rows = rpc("ledger_cash_lines", args)
     return {"ok": True, "lines": rows, "truncated": len(rows) >= 1000}
 
 
