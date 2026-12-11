@@ -202,7 +202,7 @@
       }).join('');
       fxVal = sum.fx - book + val;   // 통화별 합계가 장부와 다를 때도 장부 잔액 기준으로 평가차액만 반영
       if (!haveAll && rows.length) fxNote = '마감환율이 없는 통화는 장부금액으로 계산했습니다. 자금일보 하단에서 환율을 입력·저장하세요.';
-    } else if (sum.fx && !pending) fxNote = '통화별 외화 잔액이 등록되지 않았습니다(자금일보 하단 “외화 기준 잔액”).';
+    } else if (sum.fx && !(pending && pending.fx)) fxNote = '통화별 외화 잔액이 등록되지 않았습니다(자금일보 하단 “외화 기준 잔액”).';
     const fxBook = sum.fx, avail = sum.cash + sum.dep + fxBook, availEval = sum.cash + sum.dep + fxVal;   // 가용자금은 재무상태표와 같은 장부 기준, 외화 평가 반영액은 별도 표기
     // 단기금융상품 계약 정보
     const todayS = todayISO();
@@ -213,7 +213,7 @@
     const contractSum = docs.reduce((a, x) => a + (Number(x.investment_amount) || 0), 0);
     const stfRows = docs.map(x => `<tr><td>${esc(x.vendor_name || '-')}</td><td class="ld-t" title="${esc(x.contract_title || '')}">${esc(x.contract_title || '-')}</td><td class="num">${x.investment_amount != null ? fmt(x.investment_amount) : '-'}</td><td class="num">${x.return_rate != null ? esc(x.return_rate) + '%' : '-'}</td><td>${esc((x.contract_end_date || '').slice(2))} ${dd(x.contract_end_date)}</td></tr>`).join('');
     const stfDiff = sum.stf - contractSum;
-    const stfBlock = pending ? '<p class="ld-note">계약·환율 정보를 불러오는 중…</p>' : CD ? `<div class="panel ld-p3d" style="margin:0"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip">단기금융상품</span> 계약 현황 <span class="ld-note">(계약/증빙관리의 금융상품 · 해지 제외 · 새로 입력하면 자동 반영)</span></h2></div>
+    const stfBlock = pending && pending.cd ? '<p class="ld-note">계약 정보를 불러오는 중…</p>' : CD ? `<div class="panel ld-p3d" style="margin:0"><div class="panel-header"><h2 style="font-size:14px"><span class="ld-chip">단기금융상품</span> 계약 현황 <span class="ld-note">(계약/증빙관리의 금융상품 · 해지 제외 · 새로 입력하면 자동 반영)</span></h2></div>
         <div class="ld-scroll"><table class="table ld-dense"><thead><tr><th>금융기관</th><th>상품</th><th class="num">가입금액</th><th class="num">이율</th><th>만기</th></tr></thead>
         <tbody>${stfRows || '<tr><td colspan="5" class="ld-note">등록된 금융상품이 없습니다.</td></tr>'}</tbody>
         <tfoot><tr><td colspan="2"><b>계약 합계</b></td><td class="num"><b>${fmt(contractSum)}</b></td><td colspan="2" class="ld-note">장부 ${fmt(sum.stf)}${Math.abs(stfDiff) >= 1 ? ` · <span class="neg">차이 ${fmtSigned(stfDiff)}</span>` : ' · 일치'}</td></tr></tfoot></table></div></div>`
@@ -223,20 +223,20 @@
         <tfoot><tr><td colspan="4"><b>합계 환차익(손)</b></td><td class="num ${fxDiff >= 0 ? 'pos' : 'neg'}"><b>${fmtSigned(fxDiff)}</b></td></tr></tfoot></table>${fxNote ? `<p class="ld-note" style="margin-top:4px">${esc(fxNote)}</p>` : ''}</div>`
       : (fxNote ? `<p class="ld-note">${esc(fxNote)}</p>` : '');
     return `<div class="ld-fgrp">
-        <div class="ld-g-fund"><div class="ld-fcap"><i></i>자금 (바로 쓸 수 있는 돈)</div><div class="ld-frow" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-          <div class="ld3 c-navy"><div class="l"><span class="ic">◆</span>가용자금</div><div class="v">${fmt(avail)}</div><div class="s">장부 기준${fxDiff ? ` · 환율 반영 시 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}</div></div>
+        <div class="ld-g-fund"><div class="ld-fcap"><i></i>가용자금 <span style="font-weight:500;opacity:.8">(바로 쓸 수 있는 돈)</span></div><div class="ld-frow" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div class="ld3 c-navy"><div class="l"><span class="ic">◆</span>가용자금 합계</div><div class="v">${fmt(avail)}</div><div class="s">장부 기준${fxDiff ? ` · 환율 반영 시 ${fmt(availEval)} (${fmtSigned(fxDiff)})` : ''}</div></div>
           <div class="ld3 c-blue"><div class="l"><span class="ic">₩</span>현금</div><div class="v">${fmt(sum.cash)}</div>${sum.other ? `<div class="s" title="${esc(otherNames.join(' / '))}">그 외 현금성 계정 ${fmt(sum.other)}: ${esc(otherNames.join(', '))}</div>` : '<div class="s">&nbsp;</div>'}</div>
           <div class="ld3 c-sky"><div class="l"><span class="ic">▣</span>예금 (외화 포함)</div><div class="v">${fmt(sum.dep + fxBook)}</div><div class="s">보통 ${fmt(sum.dep)} · 외화 ${fmt(fxBook)}${fxDiff ? `<br>외화 현재환율 평가 ${fmt(fxVal)} (${fmtSigned(fxDiff)})` : ''}</div></div>
         </div></div>
-        <div class="ld-g-claim"><div class="ld-fcap"><i></i>채권 (받을 돈)</div><div class="ld-frow" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+        <div class="ld-g-claim"><div class="ld-fcap"><i></i>회수예정자금 <span style="font-weight:500;opacity:.8">(받을어음·미수금)</span></div><div class="ld-frow" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <div class="ld3 c-amber"><div class="l"><span class="ic">≡</span>받을어음</div><div class="v">${fmt(sum.bill)}</div><div class="s">&nbsp;</div></div>
           <div class="ld3 c-coral"><div class="l"><span class="ic">◔</span>미수금</div><div class="v">${fmt(sum.recv)}</div><div class="s">&nbsp;</div></div>
         </div></div>
-        <div class="ld-g-save"><div class="ld-fcap"><i></i>예치</div><div class="ld-frow" style="grid-template-columns:minmax(0,1fr)">
+        <div class="ld-g-save"><div class="ld-fcap"><i></i>운용자금 <span style="font-weight:500;opacity:.8">(단기금융상품)</span></div><div class="ld-frow" style="grid-template-columns:minmax(0,1fr)">
           <div class="ld3 c-violet"><div class="l"><span class="ic">★</span>단기금융상품</div><div class="v">${fmt(sum.stf)}</div><div class="s">${docs.length}건 계약</div></div>
         </div></div>
       </div>
-      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px;align-items:start;margin-top:26px">${stfBlock}${fxBlock}</div>`;
+      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px;align-items:start;margin-top:26px">${stfBlock}${pending && pending.fx ? '<p class="ld-note">환율 정보를 불러오는 중…</p>' : fxBlock}</div>`;
   }
 
   /* 계좌별 잔액: 모든 계정을 계정당 한 줄(위 카드와 같은 순서)로 보여주고, 줄을 누르면 거래처·통화별 세부내역을 펼침 */
@@ -266,6 +266,9 @@
     try {
       // 상태 조회를 기다리지 않고 자금 조회와 동시에 실행(날짜를 안 주면 서버가 가장 최근 전표일을 사용)
       const known = dateStr || (state.status && state.status.voucher_last) || '';
+      // 계약서류·환율도 자금 조회와 동시에 시작(자금 조회가 끝나길 기다리지 않음)
+      const cdP = fetch(apiBase() + '/api/contract_docs', { headers: { 'X-HR-Password': hrPassword() } }).then(r => r.ok ? r.json() : null).catch(() => null);
+      const fxDate = known, fxP = known ? apiGet({ action: 'fx', from: known, to: known }).catch(() => null) : null;
       const [d] = await Promise.all([apiGet(known ? { action: 'fund', date: known } : { action: 'fund' }),
         state.status ? null : loadStatus().catch(() => null)]);
       const t = d.total;
@@ -277,7 +280,7 @@
           <span class="ld-note">전표 반영 기간: ${esc(state.status.voucher_first || '-')} ~ ${esc(state.status.voucher_last || '-')}</span>
         </div>
         ${emptyNotice()}
-        <div id="ldFundSum" data-d="${esc(d.date)}">${fundSummaryHtml(d.date, groupsFromFund(d.accounts), null, null, true)}</div>
+        <div id="ldFundSum" data-d="${esc(d.date)}">${fundSummaryHtml(d.date, groupsFromFund(d.accounts), null, null, { fx: true, cd: true })}</div>
         <div class="ld-kp6">
           <div class="ld3 c-navy big"><div class="l"><span class="ic">▣</span>자금 잔액</div><div class="v">${fmt(t.balance)}</div><div class="s">전일 ${fmt(t.prev_balance)}</div></div>
           <div class="ld3 ${chg >= 0 ? 'c-teal' : 'c-rose'}"><div class="l"><span class="ic">${chg >= 0 ? '▲' : '▼'}</span>전일 대비</div><div class="v">${fmtSigned(chg)}</div><div class="s">${esc(d.date)} (${dow(d.date)})</div></div>
@@ -299,10 +302,13 @@
           <div class="panel-header"><h2 style="font-size:15px">최근 90일 자금 추이</h2></div>
           <div class="ld-chart"><canvas id="ldTrend"></canvas></div>
         </div>`;
-      // 환율·계약 정보는 화면을 먼저 보여 준 뒤 따로 불러와 채움
-      Promise.all([apiGet({ action: 'fx', from: d.date, to: d.date }).catch(() => null),
-        fetch(apiBase() + '/api/contract_docs', { headers: { 'X-HR-Password': hrPassword() } }).then(r => r.ok ? r.json() : null).catch(() => null)])
-        .then(([SF, CD]) => { const h = q('#ldFundSum'); if (h && h.dataset.d === d.date) { h.innerHTML = fundSummaryHtml(d.date, groupsFromFund(d.accounts), SF, CD, false); const fb = q('#ldFundBody'); if (fb) { const tot = fb.lastElementChild; fb.innerHTML = fundAcctRowsHtml(d.accounts, SF); fb.appendChild(tot); } } });
+      // 환율·계약 정보는 화면을 먼저 보여 준 뒤, 먼저 도착한 것부터 따로 채움(서로 기다리지 않음)
+      let SFv = null, CDv = state.cdCache || undefined, fxDone = false;
+      const paint = () => { const h = q('#ldFundSum'); if (!h || h.dataset.d !== d.date) return;
+        h.innerHTML = fundSummaryHtml(d.date, groupsFromFund(d.accounts), SFv, CDv || null, { fx: !fxDone, cd: CDv === undefined });
+        if (fxDone) { const fb = q('#ldFundBody'); if (fb) { const tot = fb.lastElementChild; fb.innerHTML = fundAcctRowsHtml(d.accounts, SFv); fb.appendChild(tot); } } };
+      (fxP && fxDate === d.date ? fxP : apiGet({ action: 'fx', from: d.date, to: d.date }).catch(() => null)).then(r => { SFv = r; fxDone = true; paint(); });
+      if (cdP) cdP.then(r => { CDv = r; state.cdCache = r || state.cdCache; paint(); });
       q('#ldFundBody').onclick = ev => {
         const tr = ev.target.closest('tr[data-fold]'); if (!tr) return;
         const open = tr.classList.toggle('open');
