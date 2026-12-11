@@ -122,6 +122,24 @@
     #section-ledger tr.ld-detail td{background:var(--bg);font-size:12px}
     #section-ledger .ld-chart{position:relative;height:280px}
     #section-ledger #ldOpPrev,#section-ledger #ldVcPrev,#section-ledger #ldVMap{margin-bottom:12px}
+    @media screen and (max-width:700px){
+      #section-ledger .ld-pane>*,#section-ledger #ldFundSum>*,#section-ledger .panel,#section-ledger .ld-g-fund,#section-ledger .ld-g-claim,#section-ledger .ld-g-save{min-width:0;max-width:100%}
+      #section-ledger .ld-onepage,#section-ledger .ld-onepage.ld-cmpgrid,#section-ledger .ld-fgrp{grid-template-columns:minmax(0,1fr)!important}
+      #section-ledger .ld-scroll{max-width:100%;overflow-x:auto}
+      #section-ledger .ld-frow,#section-ledger .ld-kp6{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px}
+      #section-ledger .ld-frow>.ld3.big,#section-ledger .ld-kp6>.ld3.big,#section-ledger .ld-frow>.ld3:only-child{grid-column:1/-1}
+      #section-ledger .ld3{padding:10px 11px;min-width:0}
+      #section-ledger .ld3 .l{font-size:12px;white-space:normal}
+      #section-ledger .ld3 .v,#section-ledger .ld-kp6 .ld3.big .v{font-size:clamp(15px,4.8vw,20px);white-space:nowrap;letter-spacing:-.3px}
+      #section-ledger .ld3.big .v,#section-ledger .ld-kp6 .ld3.big .v{font-size:clamp(18px,6.2vw,25px)}
+      #section-ledger .ld3 .s{font-size:11px;word-break:keep-all;overflow-wrap:anywhere}
+      #section-ledger .table th,#section-ledger .table td{padding:6px 7px;font-size:12px}
+      #section-ledger .ld-t{max-width:110px}
+      #section-ledger .ld-2col{grid-template-columns:minmax(0,1fr)!important}
+      #section-ledger .panel{overflow-x:auto}
+      #section-ledger .ld-frow>.ld3.c-slate,#section-ledger .ld-g-fund .ld-frow>.ld3:first-child{grid-column:1/-1}
+      #section-ledger .ld-kp6>.ld3:nth-child(even):last-child{grid-column:1/-1}
+    }
   </style>
   <div class="content">
     <div id="ldGate" class="panel" style="display:none">
@@ -236,7 +254,7 @@
           <div class="ld3 c-violet"><div class="l"><span class="ic">★</span>단기금융상품</div><div class="v">${fmt(sum.stf)}</div><div class="s">${docs.length}건 계약</div></div>
         </div></div>
       </div>
-      <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px;align-items:start;margin-top:26px">${stfBlock}${pending && pending.fx ? '<p class="ld-note">환율 정보를 불러오는 중…</p>' : fxBlock}</div>`;
+      <div class="ld-2col" style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px;align-items:start;margin-top:26px">${stfBlock}${pending && pending.fx ? '<p class="ld-note">환율 정보를 불러오는 중…</p>' : fxBlock}</div>`;
   }
 
   /* 계좌별 잔액: 모든 계정을 계정당 한 줄(위 카드와 같은 순서)로 보여주고, 줄을 누르면 거래처·통화별 세부내역을 펼침 */
