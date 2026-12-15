@@ -478,7 +478,7 @@
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-h { background: #e3ecfa !important; }
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-g { background: #f6c58f !important; }
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-h { background: #fdebd2 !important; }
-#pensionHistoryPrintArea table.ph-matrix td.ph-paid { background: #fffaf2 !important; }
+#pensionHistoryPrintArea table.ph-matrix td.ph-paid { background: transparent !important; }
 #pensionHistoryPrintArea table.ph-matrix .ph-bl { border-left: 2.5px solid #d98a2b !important; }
 #pensionHistoryPrintArea table.ph-matrix thead tr.ph-grp th { text-align: center !important; }
 #pensionHistoryPrintArea table.ph-matrix thead tr.ph-grp th .ph-gt { position: static !important; display: inline; }
@@ -503,7 +503,7 @@
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-g { background: #d6e2f5 !important; color: #0b1f3f !important; border: 2px solid #1f3a6b !important; }
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-h { background: #e9f0fb !important; color: #0b1f3f !important; font-weight: 700; }
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-g { background: #fff4e2 !important; color: #5a2e00 !important; border: 2px solid #b36a00 !important; }
-#pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-h { background: #fffaf0 !important; color: #5a2e00 !important; font-weight: 700; border-bottom: 2px solid #b36a00 !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-h { background: #fffaf0 !important; color: #5a2e00 !important; font-weight: 700; }
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-t-acc { background: #d6e2f5 !important; color: #0b1f3f !important; border: 2px solid #1f3a6b !important; }
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-t-paid { background: #fff4e2 !important; color: #5a2e00 !important; border: 2px solid #b36a00 !important; }
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-t-bal { background: #e6e6e6 !important; color: #111 !important; }
