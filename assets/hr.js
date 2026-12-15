@@ -3938,7 +3938,7 @@ function pensionHistBlocksHtml(list, withDetail, forPrint) {
     : (e.retire_date && y.end_date === e.retire_date ? `${y.year}년 (퇴사 ${y.end_date.slice(5)})` : `${y.year}년`);
   const sumOf = (k) => list.reduce((s, e) => s + (e[k] || 0), 0);
   const blocks = list.map(e => {
-    const head = `<tr class="ph-head"><td colspan="8">${esc(e.name)} <span style="font-weight:400; color:var(--text-muted);">· ${esc(e.branch || '-')} / ${esc(e.department || '-')} / ${esc(e.position || '-')} · 가입일 ${esc(e.enroll_date || e.hire_date || '-')}${e.retire_date ? ' · 퇴사 ' + esc(e.retire_date) : ''}</span></td></tr>`;
+    const head = `<tr class="ph-head"><td colspan="8">${esc(e.name)} <span style="font-weight:400; color:var(--text-muted);">· ${esc(e.branch || '-')} / ${esc(e.department || '-')} / ${esc(e.position || '-')} · 입사일 ${esc(e.hire_date || '-')} · 가입일 ${esc(e.enroll_date || e.hire_date || '-')}${e.retire_date ? ' · 퇴사 ' + esc(e.retire_date) : ''}</span></td></tr>`;
     const rows = e.years.map(y => {
       let r = `<tr>
         <td></td><td style="white-space:nowrap;">${yrLabel(y, e)}</td>
@@ -3990,20 +3990,20 @@ function pensionHistMatrixHtml(list, forPrint) {
   const cell = v => v ? fmt(v) : `<span class="ph-zero">0</span>`;
   const nYears = years.length + (showPrior ? 1 : 0);
   const head = `<thead>
-    <tr class="ph-grp"><th class="ph-stl" rowspan="2">성명</th><th rowspan="2">지사</th>
+    <tr class="ph-grp"><th class="ph-stl" rowspan="2">성명</th><th rowspan="2">지사</th><th rowspan="2">입사일</th>
       <th colspan="${nYears}">연도별 퇴직연금 발생액 (원, 해당 연도 증가분 — 자동계산)</th>
       <th colspan="${nYears}">연도별 실제 퇴직연금 불입액 (원)</th>
       <th class="ph-str ph-r1" rowspan="2">발생합계</th><th class="ph-str ph-r2" rowspan="2">불입합계</th><th class="ph-str ph-r3" rowspan="2">차액<br><span style="font-weight:400; font-size:10px;">(발생−불입)</span></th></tr>
     <tr>${showPrior ? '<th>이전 누적</th>' : ''}${years.map(y => `<th>${yl(y)}</th>`).join('')}${showPrior ? '<th>이전 누적</th>' : ''}${years.map(y => `<th>${yl(y)}</th>`).join('')}</tr></thead>`;
   const body = rows.map((r, i) => {
     const e = r.e;
-    return `<tr><td class="ph-stl">${esc(e.name)}</td><td>${esc(e.branch || '-')}</td>
+    return `<tr><td class="ph-stl">${esc(e.name)}</td><td>${esc(e.branch || '-')}</td><td>${esc(e.hire_date || '-')}</td>
       ${showPrior ? `<td class="num">${cell(r.priorAcc)}</td>` : ''}${years.map(y => `<td class="num">${r.by[y] ? cell(r.by[y].accrual) : '<span class="ph-zero">-</span>'}</td>`).join('')}
       ${showPrior ? `<td class="num">${cell(r.priorPaid)}</td>` : ''}${years.map(y => `<td class="num">${r.by[y] ? cell(r.by[y].paid_in_year) : '<span class="ph-zero">-</span>'}</td>`).join('')}
       <td class="num ph-str ph-r1">${fmt(e.total_accrual)}</td><td class="num ph-str ph-r2">${fmt(e.total_paid)}</td><td class="num ph-str ph-r3 ${e.balance > 0 ? 'negative' : ''}">${fmt(e.balance)}</td></tr>`;
   }).join('');
   const colSum = (get) => rows.reduce((s, r) => s + (get(r) || 0), 0);
-  const foot = `<tfoot><tr><td class="ph-stl" style="background:#d9d9d9;">합계 (${rows.length}명)</td><td style="background:#d9d9d9;"></td>
+  const foot = `<tfoot><tr><td class="ph-stl" style="background:#d9d9d9;">합계 (${rows.length}명)</td><td style="background:#d9d9d9;"></td><td style="background:#d9d9d9;"></td>
       ${showPrior ? `<td class="num">${fmt(colSum(r => r.priorAcc))}</td>` : ''}${years.map(y => `<td class="num">${fmt(colSum(r => r.by[y] && r.by[y].accrual))}</td>`).join('')}
       ${showPrior ? `<td class="num">${fmt(colSum(r => r.priorPaid))}</td>` : ''}${years.map(y => `<td class="num">${fmt(colSum(r => r.by[y] && r.by[y].paid_in_year))}</td>`).join('')}
       <td class="num ph-str ph-r1">${fmt(colSum(r => r.e.total_accrual))}</td><td class="num ph-str ph-r2">${fmt(colSum(r => r.e.total_paid))}</td><td class="num ph-str ph-r3">${fmt(colSum(r => r.e.balance))}</td></tr></tfoot>`;
@@ -4038,12 +4038,12 @@ function downloadPensionHistoryExcel() {
   const { years, rows, showPrior } = pensionHistMatrixModel(list);
   const nY = years.length + (showPrior ? 1 : 0);
   const yl = y => (y === asOfY && !asOf.endsWith('-12-31')) ? `${y}(~${asOf.slice(5)})` : y;
-  const accStart = 2, paidStart = 2 + nY, totStart = 2 + nY * 2;   // 0-based 열 번호
+  const accStart = 3, paidStart = 3 + nY, totStart = 3 + nY * 2;   // 0-based 열 번호
   const col = c => XLSX.utils.encode_col(c);
-  const grpRow = ['', '', ...Array(nY * 2 + 3).fill('')];
+  const grpRow = ['', '', '', ...Array(nY * 2 + 3).fill('')];
   grpRow[accStart] = '연도별 퇴직연금 발생액 (원, 해당 연도 증가분)';
   grpRow[paidStart] = '연도별 실제 퇴직연금 불입액 (원)';
-  const yrRow = ['No', '성명'];
+  const yrRow = ['No', '성명', '입사일'];
   if (showPrior) yrRow.push('이전 누적');
   years.forEach(y => yrRow.push(yl(y)));
   if (showPrior) yrRow.push('이전 누적');
@@ -4052,7 +4052,7 @@ function downloadPensionHistoryExcel() {
   const aoa = [[`㈜창현 퇴직연금(DC) 개인별·연도별 발생 및 불입 내역 — 기준일자 ${asOf}`], grpRow, yrRow];
   rows.forEach((r, i) => {
     const R = aoa.length + 1; // 엑셀 행 번호(1-based)
-    const line = [i + 1, r.e.name];
+    const line = [i + 1, r.e.name, r.e.hire_date || ''];
     if (showPrior) line.push(r.priorAcc);
     years.forEach(y => line.push(r.by[y] ? r.by[y].accrual : 0));
     if (showPrior) line.push(r.priorPaid);
@@ -4061,22 +4061,21 @@ function downloadPensionHistoryExcel() {
     aoa.push(line);
   });
   const first = 4, last = aoa.length;
-  const totLine = ['', `합계 (${rows.length}명)`];
-  for (let c = 2; c < totStart + 3; c++) totLine.push({ f: `SUM(${col(c)}${first}:${col(c)}${last})` });
+  const totLine = ['', `합계 (${rows.length}명)`, ''];
+  for (let c = 3; c < totStart + 3; c++) totLine.push({ f: `SUM(${col(c)}${first}:${col(c)}${last})` });
   aoa.push(totLine);
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   // 숫자 서식 + 열 너비 + 제목/그룹 머리글 병합
   const range = XLSX.utils.decode_range(ws['!ref']);
-  for (let r = 3; r <= range.e.r; r++) for (let c = 2; c <= range.e.c; c++) { const a = XLSX.utils.encode_cell({ r, c }); if (ws[a]) ws[a].z = '#,##0'; }
-  ws['!cols'] = [{ wch: 5 }, { wch: 10 }].concat(Array(nY * 2).fill({ wch: 13 }), [{ wch: 16 }, { wch: 16 }, { wch: 16 }]);
+  for (let r = 3; r <= range.e.r; r++) for (let c = 3; c <= range.e.c; c++) { const a = XLSX.utils.encode_cell({ r, c }); if (ws[a]) ws[a].z = '#,##0'; }
+  ws['!cols'] = [{ wch: 5 }, { wch: 10 }, { wch: 11 }].concat(Array(nY * 2).fill({ wch: 13 }), [{ wch: 16 }, { wch: 16 }, { wch: 16 }]);
   ws['!merges'] = [{ s: { r: 1, c: accStart }, e: { r: 1, c: accStart + nY - 1 } }, { s: { r: 1, c: paidStart }, e: { r: 1, c: paidStart + nY - 1 } }];
-  ws['!freeze'] = { xSplit: 2, ySplit: 3 };
-  ws['!views'] = [{ state: 'frozen', xSplit: 2, ySplit: 3 }];
+  ws['!views'] = [{ state: 'frozen', xSplit: 3, ySplit: 3 }];
   XLSX.utils.book_append_sheet(wb, ws, '연도별 가로 보기');
 
   // 시트2: 개인별 세로 목록
-  const v = [['이름', '지사', '부서', '직급', '가입일', '연도', '연도 종료일(기준일)', '연초 누적추계액', '당해 발생액', '연말(기준일) 누적추계액', '당해 불입액', '누적 불입액', '잔액']];
-  list.forEach(e => e.years.forEach(y => v.push([e.name, e.branch || '', e.department || '', e.position || '', e.enroll_date || e.hire_date || '', y.year, y.end_date, y.begin_cumulative, y.accrual, y.end_cumulative, y.paid_in_year, y.cum_paid, y.balance])));
+  const v = [['이름', '지사', '부서', '직급', '입사일', '가입일', '연도', '연도 종료일(기준일)', '연초 누적추계액', '당해 발생액', '연말(기준일) 누적추계액', '당해 불입액', '누적 불입액', '잔액']];
+  list.forEach(e => e.years.forEach(y => v.push([e.name, e.branch || '', e.department || '', e.position || '', e.hire_date || '', e.enroll_date || e.hire_date || '', y.year, y.end_date, y.begin_cumulative, y.accrual, y.end_cumulative, y.paid_in_year, y.cum_paid, y.balance])));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(v), '개인별 연도 목록');
   // 시트3: 불입 일자별
   const det = [['이름', '지사', '불입일자', '불입액', '비고']];
