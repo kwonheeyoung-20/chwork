@@ -432,6 +432,9 @@ class handler(BaseHTTPRequestHandler):
                     # (재입사자·최근 입사자에서) 입사 전 연도에 큰 금액과 다음 해 마이너스가 생김 → 만 1년 전이면 0, 이후면 직전 값 유지.
                     est = 0 if (not vest_date or d < vest_date) else prev_est
                 items = by_year.get(y, [])
+                # 입사 전·입사연도(발생·불입 모두 0)는 "자료 없음"으로 비워 둠 — 합계에는 영향 없음(0이라서)
+                if y <= plan["hire_year"] and round(est) == round(prev_est) and round(paid) == round(prev_paid) and not items:
+                    continue
                 entry_part = None
                 is_vest_year = bool(vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y and prev_est == 0)
                 if is_vest_year and not b.get("pension_baseline_date"):
