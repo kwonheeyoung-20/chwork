@@ -1729,7 +1729,11 @@ async function loadAccrualDetail(employeeId) {
       let note = '';
       if (y.vest_note) {
         note = esc(y.vest_note);
-        if (y.entry_part != null) note += `<br>= 입사연도분 ${fmt(y.entry_part)} + ${y.year}년분 ${fmt(y.own_part)}`;
+        if (y.entry_part != null) {
+          // 천 단위 구분은 지역 설정과 무관하게 항상 쉼표(,)로 직접 표시 (작은 글자에서 점처럼 보이지 않게 굵게)
+          const cm = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+          note += `<br>= 입사연도분 <b>${cm(y.entry_part)}</b> + ${y.year}년분 <b>${cm(y.own_part)}</b>`;
+        }
       } else if (y.end_date === data.as_of && !String(y.end_date).endsWith('-12-31')) {
         note = `${y.end_date.slice(5)}까지`;
       }
@@ -1739,7 +1743,7 @@ async function loadAccrualDetail(employeeId) {
         <td class="num">${fmt(y.accrual)}</td>
         <td class="num">${fmt(y.end_cumulative)}</td>
         <td class="num">${fmt(y.cum_paid)}</td>
-        <td style="font-size:11px; color:var(--text-secondary);">${note}</td></tr>`;
+        <td style="font-size:12.5px; line-height:1.5; color:var(--text-primary);">${note}</td></tr>`;
     }).join('');
   } catch (e) {
     tb.innerHTML = `<tr><td colspan="6" style="color:var(--red); padding:12px;">불러오기 실패</td></tr>`;
