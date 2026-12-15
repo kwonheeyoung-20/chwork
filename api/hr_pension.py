@@ -113,6 +113,24 @@ def positions_as_of(as_of_date):
         return {}
 
 
+def _accrual_between(rows, start_s, end_s):
+    """연봉 이력(salary_history) 기준 일할 발생액: Σ 연봉/12 × (구간 내 일수/365), 천원 단위 올림.
+    pension_cumulative_estimate 의 일반 직원 계산과 같은 방식."""
+    import datetime, math
+    def d(x):
+        return datetime.date(int(x[:4]), int(x[5:7]), int(x[8:10]))
+    start, end = d(start_s), d(end_s)
+    rs = sorted(rows, key=lambda r: r["effective_month"])
+    total = 0.0
+    for i, r in enumerate(rs):
+        ps = d(r["effective_month"])
+        pe = d(rs[i + 1]["effective_month"]) - datetime.timedelta(days=1) if i + 1 < len(rs) else end
+        days = (min(pe, end) - max(ps, start)).days + 1
+        if days > 0:
+            total += (r["annual_salary_thousand"] * 1000.0 / 12.0) * days / 365.0
+    return int(math.ceil(total / 1000.0) * 1000)
+
+
 def year_of(date_str):
     return date_str[:4] if date_str else None
 
@@ -192,6 +210,9 @@ class handler(BaseHTTPRequestHandler):
                         f"pension_accrual_adjustments?employee_id=eq.{employee_id}&select=*&order=effective_date.desc",
                     )
                     return self._send(200, {"adjustments": items})
+                if qs.get("type", [None])[0] == "accrual":
+                    # 개인 발생액 연도별 기록 (이력/보정 화면용)
+                    return self._get_history({"as_of": [as_of] if as_of else [], "only": [employee_id], "include_retired": ["1"]})
                 if qs.get("type", [None])[0] == "yearly":
                     yearly = self._build_yearly_for_employee(employee_id)
                     return self._send(200, {"yearly": yearly})
@@ -318,8 +339,11 @@ class handler(BaseHTTPRequestHandler):
         # 직원별로 표시할 연도 범위 결정 (기존 퇴사자 정산 연도별 표와 같은 규칙)
         plans = []
         all_years = set()
+        only_id = (qs.get("only", [None])[0] or None)
         for b in base:
             eid = b["id"]
+            if only_id and eid != only_id:
+                continue
             e = emp_by_id.get(eid, {})
             retire = (e.get("retire_date") or b.get("retire_date") or None)
             if retire:
@@ -397,12 +421,22 @@ class handler(BaseHTTPRequestHandler):
                     vest_date = (anniv - datetime.timedelta(days=1)).isoformat()
                 except ValueError:
                     vest_date = None
+            sal_rows = None  # 입사연도분 분해용 연봉 이력 (필요할 때만 조회)
             for y in range(plan["start"], plan["end"] + 1):
                 d = end_date_of(plan, y)
                 est, paid = est_paid(plan, eid, d)
                 if y in h and (y < as_of_year or d.endswith("-12-31")):
                     est = h[y]  # 마감된 과거 연도는 저장된 값 우선 (기존 화면과 동일)
                 items = by_year.get(y, [])
+                entry_part = None
+                if vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y and not b.get("pension_baseline_date"):
+                    # 입사연도분(입사일~입사연도 12/31)과 당해분을 나눠서 기록 — 연봉 이력으로 함수와 같은 방식(일할, 천원 올림)으로 계산
+                    try:
+                        if sal_rows is None:
+                            sal_rows = rest_request("GET", f"salary_history?employee_id=eq.{eid}&select=effective_month,annual_salary_thousand&order=effective_month.asc") or []
+                        entry_part = _accrual_between(sal_rows, hd[:10], f"{plan['hire_year']}-12-31")
+                    except Exception:
+                        entry_part = None
                 years.append({
                     "year": y, "end_date": d,
                     "begin_cumulative": round(prev_est),
@@ -412,6 +446,8 @@ class handler(BaseHTTPRequestHandler):
                     "cum_paid": round(paid),
                     "balance": round(est - paid),
                     "contribs": items,
+                    "entry_part": entry_part,
+                    "own_part": (round(est - prev_est) - entry_part) if entry_part is not None else None,
                     "vest_note": (f"입사연도({plan['hire_year']}년)분 포함 — 만 1년 충족일 {vest_date}부터 발생"
                                   if vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y else ""),
                 })
