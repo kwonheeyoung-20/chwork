@@ -66,7 +66,9 @@
 
 /* 퇴직연금(현황/차수별) 인쇄 합계 행도 성과급보고서와 동일하게 회색 배경 */
 #pensionPrintArea .hr-total-row td,
-#pensionInstallPrintArea .hr-total-row td {
+#pensionInstallPrintArea .hr-total-row td,
+#pensionDraftPrintArea .hr-total-row td,
+#pensionHistoryPrintArea .hr-total-row td {
   background: #d9d9d9 !important;
 }
 
@@ -254,6 +256,8 @@
    헤더 밑줄·합계 윗줄은 짝이 맞게 회색 한 줄씩만(배경 채우기는 안 함) */
 #pensionPrintArea table.mc-framed-table,
 #pensionInstallPrintArea table.mc-framed-table,
+#pensionDraftPrintArea table.mc-framed-table,
+#pensionHistoryPrintArea table.mc-framed-table,
 #bonusReportPrintArea table.mc-framed-table,
 #siPrintArea table.mc-framed-table {
   border-top: 1.5px solid #999 !important;
@@ -263,12 +267,16 @@
 }
 #pensionPrintArea table.mc-framed-table thead th,
 #pensionInstallPrintArea table.mc-framed-table thead th,
+#pensionDraftPrintArea table.mc-framed-table thead th,
+#pensionHistoryPrintArea table.mc-framed-table thead th,
 #bonusReportPrintArea table.mc-framed-table thead th,
 #siPrintArea table.mc-framed-table thead th {
   border-bottom: 1.5px solid #999 !important;
 }
 #pensionPrintArea table.mc-framed-table .hr-total-row td,
 #pensionInstallPrintArea table.mc-framed-table .hr-total-row td,
+#pensionDraftPrintArea table.mc-framed-table .hr-total-row td,
+#pensionHistoryPrintArea table.mc-framed-table .hr-total-row td,
 #bonusReportPrintArea table.mc-framed-table .hr-total-row td,
 #siPrintArea table.mc-framed-table .hr-total-row td {
   border-top: 1.5px solid #999 !important;
@@ -312,6 +320,7 @@
   #registerPrintArea .table th, #registerPrintArea .hr-total-row td,
   #pensionPrintArea .table th,
   #pensionInstallPrintArea .table th,
+  #pensionDraftPrintArea .table th, #pensionHistoryPrintArea .table th,
   #mcPrintArea .table th, #mcPrintArea .hr-total-row td,
   #bonusReportPrintArea .table th,
   #siPrintArea .table th,
@@ -327,6 +336,7 @@
   #registerPrintArea .table th,
   #pensionPrintArea .table th,
   #pensionInstallPrintArea .table th,
+  #pensionDraftPrintArea .table th, #pensionHistoryPrintArea .table th,
   #mcPrintArea .table th,
   #bonusReportPrintArea .table th,
   #siPrintArea .table th,
@@ -355,10 +365,10 @@
   .layout { display: none !important; }
   #printArea, #printArea *, #payslipPrintArea, #payslipPrintArea *,
   #registerPrintArea, #registerPrintArea *, #pensionPrintArea, #pensionPrintArea *,
-  #pensionInstallPrintArea, #pensionInstallPrintArea *, #mcPrintArea, #mcPrintArea *, #bonusReportPrintArea, #bonusReportPrintArea *,
+  #pensionInstallPrintArea, #pensionInstallPrintArea *, #pensionDraftPrintArea, #pensionDraftPrintArea *, #pensionHistoryPrintArea, #pensionHistoryPrintArea *, #mcPrintArea, #mcPrintArea *, #bonusReportPrintArea, #bonusReportPrintArea *,
   #siPrintArea, #siPrintArea *
   { visibility: visible; }
-  #printArea, #payslipPrintArea, #registerPrintArea, #pensionPrintArea, #pensionInstallPrintArea, #mcPrintArea, #bonusReportPrintArea, #siPrintArea {
+  #printArea, #payslipPrintArea, #registerPrintArea, #pensionPrintArea, #pensionInstallPrintArea, #pensionDraftPrintArea, #pensionHistoryPrintArea, #mcPrintArea, #bonusReportPrintArea, #siPrintArea {
     display: block; position: static; width: 100%;
   }
   /* 모달(position:fixed)이 인쇄시 매 페이지마다 반복 출력되는 문제 방지 */
@@ -426,3 +436,31 @@
 .nav-sub a {
   cursor: pointer;
 }
+
+
+/* 퇴직연금 개인별·연도별 내역: 사람 단위 블록(이름 줄 + 연도 줄들)이 페이지 중간에서 끊기지 않게 */
+#pensionHistTable .ph-head td { background: var(--surface); font-weight: 600; border-top: 1.5px solid var(--border-strong, #bbb); }
+#pensionHistTable .ph-sum td { font-weight: 600; background: #f7f7f7; }
+#pensionHistTable .ph-det td { font-size: 11px; color: var(--text-muted); padding-top: 1px; padding-bottom: 1px; }
+#pensionHistoryPrintArea table { page-break-inside: auto; }
+#pensionHistoryPrintArea tbody.ph-block { break-inside: avoid; page-break-inside: avoid; }
+#pensionHistoryPrintArea .ph-head td { background: #eef2f8 !important; font-weight: 700; }
+#pensionHistoryPrintArea .ph-sum td { font-weight: 700; background: #d9d9d9 !important; }
+#pensionHistoryPrintArea .ph-det td { font-size: 8px; color: #555; }
+
+/* 개인별·연도별 내역 — 가로(엑셀형) 보기: 이름 열은 왼쪽 고정, 발생합계·불입합계·차액은 오른쪽 끝 고정 */
+#pensionHistTable.ph-matrix th, #pensionHistTable.ph-matrix td { white-space: nowrap; padding: 5px 8px; }
+#pensionHistTable.ph-matrix thead th { background: #e8eef9; color: #1f3a6b; text-align: center; position: sticky; top: 0; z-index: 3; }
+#pensionHistTable.ph-matrix thead tr.ph-grp th { background: #cfdcf2; font-weight: 700; }
+#pensionHistTable.ph-matrix .ph-stl { position: sticky; left: 0; background: #fff; z-index: 2; min-width: 84px; box-shadow: 1px 0 0 var(--border, #ddd); }
+#pensionHistTable.ph-matrix thead .ph-stl { z-index: 5; background: #e8eef9; }
+#pensionHistTable.ph-matrix .ph-str { position: sticky; background: #eef6ee; z-index: 2; min-width: 112px; font-weight: 600; }
+#pensionHistTable.ph-matrix thead .ph-str { z-index: 5; background: #d9ead3; }
+#pensionHistTable.ph-matrix .ph-r1 { right: 224px; } #pensionHistTable.ph-matrix .ph-r2 { right: 112px; box-shadow: -1px 0 0 var(--border, #ddd); } #pensionHistTable.ph-matrix .ph-r3 { right: 0; }
+#pensionHistTable.ph-matrix .ph-zero { color: #bbb; }
+#pensionHistTable.ph-matrix tfoot td { position: sticky; bottom: 0; background: #d9d9d9; font-weight: 700; z-index: 2; }
+#pensionHistoryPrintArea table.ph-matrix th, #pensionHistoryPrintArea table.ph-matrix td { white-space: nowrap; padding: 2px 3px; }
+#pensionHistoryPrintArea table.ph-matrix thead th { background: #e8eef9 !important; text-align: center; }
+#pensionHistoryPrintArea table.ph-matrix .ph-str { background: #eef6ee !important; font-weight: 700; }
+#pensionHistoryPrintArea table.ph-matrix .ph-zero { color: #999; }
+#pensionHistoryPrintArea table.ph-matrix .ph-stl, #pensionHistoryPrintArea table.ph-matrix .ph-str, #pensionHistoryPrintArea table.ph-matrix thead th, #pensionHistoryPrintArea table.ph-matrix tfoot td { position: static !important; box-shadow: none !important; }
