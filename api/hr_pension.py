@@ -213,6 +213,9 @@ class handler(BaseHTTPRequestHandler):
             if qs.get("installment_list", ["0"])[0] == "1":
                 return self._get_installment_list()
 
+            if qs.get("history", ["0"])[0] == "1":
+                return self._get_history(qs)
+
             data = rest_request("GET", "pension_status?select=*")
             if not isinstance(data, list):
                 return self._send(502, {"error": "unexpected_response", "detail": str(data)})
@@ -276,6 +279,146 @@ class handler(BaseHTTPRequestHandler):
             return self._send(502, {"error": "supabase_error", "status": e.status, "detail": e.body})
         except Exception as e:
             return self._send(500, {"error": "server_error", "detail": str(e), "trace": traceback.format_exc()})
+
+    def _get_history(self, qs):
+        """개인별 연도별 발생 및 불입 내역 — 직원마다 연도별로 한 줄씩(연초 누적추계 → 당해 발생액 →
+        연말(또는 기준일) 누적추계, 당해 불입액, 누적 불입액, 잔액) + 그 해의 불입 일자별 내역.
+
+        값은 기존 화면(현황·퇴사자 정산 연도별 표)과 같은 원천을 씀:
+        - 마감된 과거 연도: pension_cumulative_history (있으면 그 값)
+        - 그 외: pension_status_as_of(해당 일자) — 날짜별로 한 번씩만 불러 전 직원 값을 한꺼번에 받음
+        - 퇴사자의 마지막 해: 퇴사일 기준(직원별 RPC)
+        누적 불입액도 pension_status_as_of 의 as_of_paid 를 그대로 써서 현황 화면 값과 일치시킴."""
+        import datetime
+        kst_today = (datetime.datetime.utcnow() + datetime.timedelta(hours=9)).date()
+        as_of = (qs.get("as_of", [None])[0] or kst_today.isoformat())[:10]
+        include_retired = qs.get("include_retired", ["0"])[0] == "1"
+        as_of_year = int(as_of[:4])
+
+        base = rest_request("GET", "pension_status?select=*")
+        if not isinstance(base, list):
+            return self._send(502, {"error": "unexpected_response", "detail": str(base)})
+        emp_rows = rest_request("GET", "employees?select=id,status,retire_date,hire_date") or []
+        emp_by_id = {e["id"]: e for e in emp_rows}
+        pos_map = positions_as_of(as_of)
+
+        history_rows = rest_request("GET", "pension_cumulative_history?select=employee_id,year,cumulative_estimate") or []
+        hist = {}
+        for h in history_rows:
+            hist.setdefault(h["employee_id"], {})[int(h["year"])] = h["cumulative_estimate"]
+
+        contribs = rest_request(
+            "GET",
+            f"pension_contributions?contribution_date=lte.{as_of}&select=employee_id,contribution_date,amount,note&order=contribution_date.asc",
+        ) or []
+        contrib_by_emp = {}
+        for c in contribs:
+            contrib_by_emp.setdefault(c["employee_id"], []).append(c)
+
+        # 직원별로 표시할 연도 범위 결정 (기존 퇴사자 정산 연도별 표와 같은 규칙)
+        plans = []
+        all_years = set()
+        for b in base:
+            eid = b["id"]
+            e = emp_by_id.get(eid, {})
+            retire = (e.get("retire_date") or b.get("retire_date") or None)
+            if retire:
+                retire = retire[:10]
+            if not include_retired and e.get("status") == "퇴사" and retire and int(retire[:4]) < as_of_year:
+                continue
+            hire = b.get("hire_date") or e.get("hire_date")
+            if not hire:
+                continue
+            hire_year = int(hire[:4])
+            h = hist.get(eid, {})
+            earliest_known = min(h.keys()) if h else 2026
+            start_year = max(hire_year, earliest_known)
+            end_year = min(int(retire[:4]), as_of_year) if retire else as_of_year
+            if start_year > end_year:
+                continue
+            plans.append({"b": b, "retire": retire, "start": start_year, "end": end_year, "hire_year": hire_year})
+            all_years.update(range(start_year - 1, end_year + 1))
+
+        def end_date_of(plan, y):
+            if plan["retire"] and y == int(plan["retire"][:4]) and plan["retire"] <= as_of:
+                return plan["retire"]
+            return as_of if y == as_of_year else f"{y}-12-31"
+
+        # 날짜별 전 직원 값을 한 번에 — 필요한 날짜만 모아서 병렬 호출
+        dates = set()
+        for pl in plans:
+            for y in range(pl["start"] - 1, pl["end"] + 1):
+                dates.add(f"{y}-12-31" if y < as_of_year else as_of)
+        dates = sorted(dates)
+
+        def fetch_date(d):
+            try:
+                rows = rpc("pension_status_as_of", {"p_as_of": d}) or []
+            except SupabaseError:
+                rows = []
+            return d, {r["id"]: r for r in rows}
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            date_maps = dict(pool.map(fetch_date, dates))
+
+        def est_paid(plan, eid, d):
+            """(누적추계액, 누적불입액) — 일괄 결과에 없으면(퇴사일 기준 등) 직원별 RPC로 보완"""
+            r = date_maps.get(d, {}).get(eid)
+            if r is not None:
+                return (r.get("as_of_cumulative_estimate") or 0, r.get("as_of_paid") or 0)
+            est = rpc("pension_cumulative_estimate", {"p_employee_id": eid, "p_as_of": d}) or 0
+            paid = rpc("pension_contributed_as_of", {"p_employee_id": eid, "p_as_of": d}) or 0
+            return (est, paid)
+
+        def build(plan):
+            b = plan["b"]
+            eid = b["id"]
+            h = hist.get(eid, {})
+            years = []
+            # 연초(전년말) 값
+            prev_y = plan["start"] - 1
+            if plan["hire_year"] > prev_y:
+                prev_est, prev_paid = 0, 0
+            else:
+                d0 = f"{prev_y}-12-31"
+                prev_est, prev_paid = est_paid(plan, eid, d0)
+                if prev_y in h:
+                    prev_est = h[prev_y]
+            by_year = {}
+            for c in contrib_by_emp.get(eid, []):
+                by_year.setdefault(int(c["contribution_date"][:4]), []).append({
+                    "date": c["contribution_date"][:10], "amount": c.get("amount") or 0, "note": c.get("note") or "",
+                })
+            for y in range(plan["start"], plan["end"] + 1):
+                d = end_date_of(plan, y)
+                est, paid = est_paid(plan, eid, d)
+                if y in h and (y < as_of_year or d.endswith("-12-31")):
+                    est = h[y]  # 마감된 과거 연도는 저장된 값 우선 (기존 화면과 동일)
+                items = by_year.get(y, [])
+                years.append({
+                    "year": y, "end_date": d,
+                    "begin_cumulative": round(prev_est),
+                    "accrual": round(est - prev_est),
+                    "end_cumulative": round(est),
+                    "paid_in_year": round(paid - prev_paid),
+                    "cum_paid": round(paid),
+                    "balance": round(est - paid),
+                    "contribs": items,
+                })
+                prev_est, prev_paid = est, paid
+            last = years[-1] if years else None
+            return {
+                "id": eid, "name": b.get("name"), "branch": b.get("branch"), "department": b.get("department"),
+                "position": pos_map.get(eid) or b.get("position"),
+                "hire_date": b.get("hire_date"), "enroll_date": b.get("pension_enrollment_date"),
+                "retire_date": plan["retire"], "years": years,
+                "total_accrual": last["end_cumulative"] if last else 0,
+                "total_paid": last["cum_paid"] if last else 0,
+                "balance": last["balance"] if last else 0,
+            }
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            employees = list(pool.map(build, plans))
+        return self._send(200, {"as_of": as_of, "employees": employees})
 
     def _get_installment_list(self):
         """지금까지 저장된 불입 기록을 지급일자(차수) 기준으로 묶어서 보여줌 —
