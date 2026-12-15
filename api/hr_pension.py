@@ -331,13 +331,15 @@ class handler(BaseHTTPRequestHandler):
                 continue
             hire_year = int(hire[:4])
             h = hist.get(eid, {})
-            earliest_known = min(h.keys()) if h else 2026
-            start_year = max(hire_year, earliest_known)
+            # 첫 발생 연도: 마감 이력(pension_cumulative_history)이 있으면 그 첫 연도(= 엑셀 통합관리 파일의 첫 값),
+            # 이력이 없는 직원(최근 입사자 등)은 퇴직연금 가입일(없으면 입사일) 연도부터. 2013년 이전은 2013년에 합산(기준값).
+            enr = b.get("pension_enrollment_date") or hire
+            start_year = min(h.keys()) if h else max(2013, int(enr[:4]))
             end_year = min(int(retire[:4]), as_of_year) if retire else as_of_year
             if start_year > end_year:
                 continue
             plans.append({"b": b, "retire": retire, "start": start_year, "end": end_year, "hire_year": hire_year})
-            all_years.update(range(start_year - 1, end_year + 1))
+            all_years.update(range(start_year, end_year + 1))
 
         def end_date_of(plan, y):
             if plan["retire"] and y == int(plan["retire"][:4]) and plan["retire"] <= as_of:
@@ -347,8 +349,8 @@ class handler(BaseHTTPRequestHandler):
         # 날짜별 전 직원 값을 한 번에 — 필요한 날짜만 모아서 병렬 호출
         dates = set()
         for pl in plans:
-            for y in range(pl["start"] - 1, pl["end"] + 1):
-                dates.add(f"{y}-12-31" if y < as_of_year else as_of)
+            for y in range(pl["start"], pl["end"] + 1):
+                dates.add(end_date_of(pl, y) if (pl["retire"] and y == int(pl["retire"][:4])) else (f"{y}-12-31" if y < as_of_year else as_of))
         dates = sorted(dates)
 
         def fetch_date(d):
@@ -374,15 +376,9 @@ class handler(BaseHTTPRequestHandler):
             eid = b["id"]
             h = hist.get(eid, {})
             years = []
-            # 연초(전년말) 값
-            prev_y = plan["start"] - 1
-            if plan["hire_year"] > prev_y:
-                prev_est, prev_paid = 0, 0
-            else:
-                d0 = f"{prev_y}-12-31"
-                prev_est, prev_paid = est_paid(plan, eid, d0)
-                if prev_y in h:
-                    prev_est = h[prev_y]
+            # 첫 연도의 연초 값은 0 — 그 해 연말 누적추계액 전체가 그 해(또는 2013년 기준값) 발생액이 됨.
+            # (예전처럼 직전 연말 값을 RPC로 불러오면, 가입 전 날짜에 엉뚱한 값이 와서 음수 발생액/이전누적이 생김)
+            prev_est, prev_paid = 0, 0
             by_year = {}
             for c in contrib_by_emp.get(eid, []):
                 by_year.setdefault(int(c["contribution_date"][:4]), []).append({
