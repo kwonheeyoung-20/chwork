@@ -3934,8 +3934,8 @@ function pensionHistFiltered() {
 
 function pensionHistBlocksHtml(list, withDetail, forPrint) {
   const asOf = pensionHistCache.as_of;
-  const yrLabel = (y, e) => y.end_date === asOf && !String(y.end_date).endsWith('-12-31') ? `${y.year}년 (~${y.end_date.slice(5)})`
-    : (e.retire_date && y.end_date === e.retire_date ? `${y.year}년 (퇴사 ${y.end_date.slice(5)})` : `${y.year}년`);
+  const yrLabel = (y, e) => (y.vest_note ? '* ' : '') + (y.end_date === asOf && !String(y.end_date).endsWith('-12-31') ? `${y.year}년 (~${y.end_date.slice(5)})`
+    : (e.retire_date && y.end_date === e.retire_date ? `${y.year}년 (퇴사 ${y.end_date.slice(5)})` : `${y.year}년`));
   const sumOf = (k) => list.reduce((s, e) => s + (e[k] || 0), 0);
   const blocks = list.map(e => {
     const head = `<tr class="ph-head"><td colspan="8">${esc(e.name)} <span style="font-weight:400; color:var(--text-muted);">· ${esc(e.branch || '-')} / ${esc(e.department || '-')} / ${esc(e.position || '-')} · 입사일 ${esc(e.hire_date || '-')} · 가입일 ${esc(e.enroll_date || e.hire_date || '-')}${e.retire_date ? ' · 퇴사 ' + esc(e.retire_date) : ''}</span></td></tr>`;
@@ -3998,7 +3998,7 @@ function pensionHistMatrixHtml(list, forPrint) {
   const body = rows.map((r, i) => {
     const e = r.e;
     return `<tr><td class="ph-stl">${esc(e.name)}</td><td>${esc(e.branch || '-')}</td><td>${esc(e.hire_date || '-')}</td>
-      ${showPrior ? `<td class="num">${cell(r.priorAcc)}</td>` : ''}${years.map(y => `<td class="num">${r.by[y] ? cell(r.by[y].accrual) : '<span class="ph-zero">-</span>'}</td>`).join('')}
+      ${showPrior ? `<td class="num">${cell(r.priorAcc)}</td>` : ''}${years.map(y => r.by[y] && r.by[y].vest_note ? `<td class="num" title="${esc(r.by[y].vest_note)}" style="background:#fff3d6;">${cell(r.by[y].accrual)}<sup>*</sup></td>` : `<td class="num">${r.by[y] ? cell(r.by[y].accrual) : '<span class="ph-zero">-</span>'}</td>`).join('')}
       ${showPrior ? `<td class="num">${cell(r.priorPaid)}</td>` : ''}${years.map(y => `<td class="num">${r.by[y] ? cell(r.by[y].paid_in_year) : '<span class="ph-zero">-</span>'}</td>`).join('')}
       <td class="num ph-str ph-r1">${fmt(e.total_accrual)}</td><td class="num ph-str ph-r2">${fmt(e.total_paid)}</td><td class="num ph-str ph-r3 ${e.balance > 0 ? 'negative' : ''}">${fmt(e.balance)}</td></tr>`;
   }).join('');
@@ -4021,9 +4021,13 @@ function renderPensionHistory() {
   if (matrix) {
     table.className = 'table ph-matrix';
     table.innerHTML = pensionHistMatrixHtml(list, false);
+    const notes = [];
+    list.forEach(e => e.years.forEach(y => { if (y.vest_note) notes.push(`${e.name}: ${y.year}년 — ${y.vest_note}`); }));
+    $('pensionHistNote').innerHTML = notes.length ? `<b>*</b> ` + notes.map(esc).join(' · ') : '';
     return;
   }
   table.className = 'table';
+  $('pensionHistNote').innerHTML = '';
   const { blocks, grand } = pensionHistBlocksHtml(list, $('pensionHistDetail').checked, false);
   table.innerHTML = PH_THEAD_BLOCKS + `<tbody>${blocks.map(b => b.head + b.rows + b.tot).join('')}${grand}</tbody>`;
 }
