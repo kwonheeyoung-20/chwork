@@ -366,8 +366,14 @@
             </div>
           </div>
           <p style="font-size:12px; color:var(--text-muted); margin:-6px 0 12px;">
-            항상 <b id="pensionStatusTodayLabel">오늘</b> 기준 전체 발생·불입 현황입니다. 불입 기록 입력·마감 관리, 차수별 보고서 인쇄는 "퇴직연금 발생 및 불입 입력" 탭에서 하세요.
+            <b id="pensionStatusTodayLabel">오늘</b> 기준 전체 발생·불입 현황입니다. 아래에서 기준일자를 지정하면 그 날짜 기준 누계액으로 조회·인쇄됩니다. 불입 기록 입력·마감 관리, 차수별 보고서 인쇄는 "퇴직연금 발생 및 불입 입력" 탭에서 하세요.
           </p>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; padding:10px 12px; background:var(--bg); border-radius:var(--radius-sm);">
+            <span style="font-size:10px; color:var(--text-muted); font-weight:600; white-space:nowrap;">🔍 기준일자</span>
+            <input id="pensionStatusAsOf" type="date" class="hr-input" style="width:150px;">
+            <button class="secondary" onclick="loadPensionStatus()">조회</button>
+            <button class="secondary" onclick="$('pensionStatusAsOf').value=''; loadPensionStatus();">오늘 기준</button>
+          </div>
 
           <div class="table-wrap">
             <table class="table" id="pensionStatusTable">
@@ -384,6 +390,35 @@
               </thead>
               <tbody id="pensionStatusTbody"></tbody>
             </table>
+          </div>
+        </section>
+
+        <section class="panel" id="tab-pension_history" style="display:none;">
+          <div class="panel-header">
+            <h2>퇴직연금 개인별·연도별 발생 및 불입 내역 <span id="pensionHistCount" class="hr-count"></span></h2>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span style="font-size:10px; color:var(--text-muted); font-weight:600; white-space:nowrap;">📤 내보내기</span>
+              <button class="secondary" onclick="downloadPensionHistoryExcel()">엑셀 다운로드</button>
+              <button class="secondary" onclick="printPensionHistory()">🖨 인쇄</button>
+            </div>
+          </div>
+          <p style="font-size:12px; color:var(--text-muted); margin:-6px 0 12px;">
+            직원별로 연도마다 한 줄씩 — 연초 누적추계액, 당해 발생액, 연말(기준일) 누적추계액, 당해 불입액, 누적 불입액, 잔액을 보여줍니다. 마지막 연도는 아래 기준일자까지의 누계입니다.
+          </p>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px; padding:10px 12px; background:var(--bg); border-radius:var(--radius-sm);">
+            <span style="font-size:10px; color:var(--text-muted); font-weight:600; white-space:nowrap;">🔍 조회</span>
+            <label style="font-size:13px; color:var(--text-secondary);">기준일자:</label>
+            <input id="pensionHistAsOf" type="date" class="hr-input" style="width:150px;">
+            <select id="pensionHistView" class="hr-input" style="width:150px;" onchange="renderPensionHistory()"><option value="matrix">연도별 가로 보기(엑셀형)</option><option value="blocks">개인별 세로 보기</option></select>
+            <input id="pensionHistQ" class="hr-input" style="width:130px;" placeholder="이름 검색" oninput="renderPensionHistory()">
+            <select id="pensionHistBranch" class="hr-input" style="width:120px;" onchange="renderPensionHistory()"><option value="">전체 지사</option></select>
+            <label style="font-size:12px; color:var(--text-secondary);"><input type="checkbox" id="pensionHistDetail" onchange="renderPensionHistory()"> 불입 일자별 내역 표시</label>
+            <label style="font-size:12px; color:var(--text-secondary);"><input type="checkbox" id="pensionHistRetired" onchange="loadPensionHistory()"> 지난 해 퇴사자 포함</label>
+            <button class="secondary" onclick="loadPensionHistory()">조회</button>
+            <button class="secondary" onclick="$('pensionHistAsOf').value=''; loadPensionHistory();">오늘 기준</button>
+          </div>
+          <div class="table-wrap" id="pensionHistWrap" style="max-height:70vh; overflow:auto;">
+            <table class="table" id="pensionHistTable"></table>
           </div>
         </section>
 
@@ -414,6 +449,9 @@
               <span style="width:1px; align-self:stretch; background:var(--border-strong); margin:0 2px;"></span>
               <span style="font-size:10px; color:var(--text-muted); font-weight:600; white-space:nowrap;">✏️ 입력</span>
               <button class="primary" onclick="openContribModal()">+ 불입 기록 추가</button>
+              <span style="width:1px; align-self:stretch; background:var(--border-strong); margin:0 2px;"></span>
+              <span style="font-size:10px; color:var(--text-muted); font-weight:600; white-space:nowrap;">🖨 출력</span>
+              <button class="secondary" onclick="printPensionDraft()" title="아직 저장하지 않은 입력 금액까지 포함해, 기준일자 기준 누계액으로 마감 전 점검용 보고서를 인쇄합니다">마감 전 입력 점검 보고서 인쇄</button>
             </div>
             <p style="font-size:11px; color:var(--text-muted); margin:-4px 0 0;">
               이 기준일자로 각 직원의 미지급잔액을 계산해요(실제 지급일과는 별개). 아래 "일괄 저장"은 별도로 지정하는 정산지급일로 저장됩니다.
@@ -1771,6 +1809,33 @@
       </tr>
     </thead>
     <tbody id="pension_print_tbody"></tbody>
+  </table>
+</div>
+
+<div id="pensionHistoryPrintArea" style="display:none;">
+  <h2 style="margin-bottom:4px;">퇴직연금(DC) 개인별·연도별 발생 및 불입 내역</h2>
+  <p id="pension_hist_print_asof" style="font-size:13px; color:var(--text-secondary); margin-bottom:12px;"></p>
+  <div id="pension_hist_print_body"></div>
+</div>
+
+<div id="pensionDraftPrintArea" style="display:none;">
+  <h2 style="margin-bottom:4px;">퇴직연금(DC) 발생 및 불입 입력 점검 보고서 <span style="font-size:13px; font-weight:600; color:#b42318;">(마감 전 · 미저장 입력 포함)</span></h2>
+  <p id="pension_draft_print_head" style="font-size:13px; color:var(--text-secondary); margin-bottom:4px;"></p>
+  <p id="pension_draft_print_sub" style="font-size:12px; color:var(--text-muted); margin-bottom:12px;"></p>
+  <table class="table mc-framed-table" style="width:100%; font-size:11px;">
+    <thead>
+      <tr>
+        <th>이름</th><th>지사</th><th>부서</th><th>직급</th><th>가입일</th>
+        <th class="num" id="pension_draft_th_cum">기준일자 누적추계액</th>
+        <th class="num">기준일자 누적불입액</th>
+        <th class="num" style="background:#f2f2f2;" id="pension_draft_th_acc">당해연도 발생액(1월~기준일)</th>
+        <th class="num" style="background:#f2f2f2;">당해연도 불입액(1월~기준일)</th>
+        <th class="num">기준일자 미지급잔액</th>
+        <th class="num" style="background:#fff3d6;">이번 불입액(입력)</th>
+        <th class="num">불입 후 잔액</th>
+      </tr>
+    </thead>
+    <tbody id="pension_draft_print_tbody"></tbody>
   </table>
 </div>
 
