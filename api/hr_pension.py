@@ -319,7 +319,7 @@ class handler(BaseHTTPRequestHandler):
         base = rest_request("GET", "pension_status?select=*")
         if not isinstance(base, list):
             return self._send(502, {"error": "unexpected_response", "detail": str(base)})
-        emp_rows = rest_request("GET", "employees?select=id,status,retire_date,hire_date") or []
+        emp_rows = rest_request("GET", "employees?select=id,status,retire_date,hire_date,pension_baseline_date") or []
         emp_by_id = {e["id"]: e for e in emp_rows}
         pos_map = positions_as_of(as_of)
 
@@ -399,6 +399,8 @@ class handler(BaseHTTPRequestHandler):
             b = plan["b"]
             eid = b["id"]
             h = hist.get(eid, {})
+            # 가입 기준일은 pension_status 뷰에 없을 수 있어 employees 테이블 값도 같이 봄
+            bdate = (b.get("pension_baseline_date") or emp_by_id.get(eid, {}).get("pension_baseline_date") or "")[:10]
             years = []
             # 첫 연도의 연초 값은 0 — 그 해 연말 누적추계액 전체가 그 해(또는 2013년 기준값) 발생액이 됨.
             # (예전처럼 직전 연말 값을 RPC로 불러오면, 가입 전 날짜에 엉뚱한 값이 와서 음수 발생액/이전누적이 생김)
@@ -427,7 +429,7 @@ class handler(BaseHTTPRequestHandler):
                 est, paid = est_paid(plan, eid, d)
                 if y in h and (y < as_of_year or d.endswith("-12-31")):
                     est = h[y]  # 마감된 과거 연도는 저장된 값 우선 (기존 화면과 동일)
-                elif b.get("pension_baseline_date") and d < b["pension_baseline_date"][:10]:
+                elif bdate and d < bdate:
                     # 기준일(baseline) 이전 연도인데 확정값 행이 없는 경우: 함수는 이 날짜에도 기준금액을 그대로 돌려줘서
                     # (재입사자·최근 입사자에서) 입사 전 연도에 큰 금액과 다음 해 마이너스가 생김 → 만 1년 전이면 0, 이후면 직전 값 유지.
                     est = 0 if (not vest_date or d < vest_date) else prev_est
@@ -437,7 +439,7 @@ class handler(BaseHTTPRequestHandler):
                     continue
                 entry_part = None
                 is_vest_year = bool(vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y and prev_est == 0)
-                if is_vest_year and not b.get("pension_baseline_date"):
+                if is_vest_year and not bdate:
                     # 입사연도분(입사일~입사연도 12/31)과 당해분을 나눠서 기록 — 연봉 이력으로 함수와 같은 방식(일할, 천원 올림)으로 계산
                     try:
                         if sal_rows is None:
