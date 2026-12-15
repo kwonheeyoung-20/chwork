@@ -777,9 +777,11 @@ function renderEmployees(list) {
   populateFieldDatalists(list);
   const tbody = $('empTbody');
   if (list.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; color:var(--text-muted); padding:24px;">직원이 없습니다.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:24px;">직원이 없습니다.</td></tr>`;
     return;
   }
+  // 월급여(천원) = 연봉(천원) ÷ 12 (천원 미만 반올림)
+  const monthlyOf = (thousand) => (thousand == null || isNaN(thousand)) ? null : Math.round(Number(thousand) / 12);
   tbody.innerHTML = list.map(emp => `
     <tr>
       <td>${esc(emp.name)}</td>
@@ -790,6 +792,7 @@ function renderEmployees(list) {
       <td><span class="hr-badge ${emp.status === '재직' ? 'active' : 'retired'}">${esc(emp.status)}</span></td>
       <td>${esc(emp.current_employment_type || '-')}${emp.current_pay_rate != null && emp.current_pay_rate != 1 ? ` (${Math.round(emp.current_pay_rate*100)}%)` : ''}</td>
       <td class="num">${fmt(emp.current_salary_thousand)}</td>
+      <td class="num">${fmt(monthlyOf(emp.current_salary_thousand))}</td>
       <td><span class="hr-badge ${emp.pension_enrolled ? 'yes' : 'no'}">${emp.pension_enrolled ? '가입' : '미가입'}</span></td>
       <td><a class="hr-edit-link" onclick="openEditModal('${emp.id}')">수정</a> <a class="hr-edit-link" onclick="deleteEmployee('${emp.id}', '${esc(emp.name)}')">삭제</a></td>
     </tr>
@@ -800,6 +803,7 @@ function renderEmployees(list) {
     <tr class="hr-total-row">
       <td colspan="7">합계 (${list.length}명)</td>
       <td class="num">${fmt(totalSalary)}</td>
+      <td class="num">${fmt(list.reduce((s, e) => s + (monthlyOf(e.current_salary_thousand) || 0), 0))}</td>
       <td colspan="2"></td>
     </tr>
   `;
@@ -813,7 +817,7 @@ function renderEmployees(list) {
     byBranch[b].push(e);
   });
   tbody.innerHTML += `
-    <tr><td colspan="10" style="padding:14px 4px 6px; font-size:12px; color:var(--text-muted); font-weight:500;">지사별 합계</td></tr>
+    <tr><td colspan="11" style="padding:14px 4px 6px; font-size:12px; color:var(--text-muted); font-weight:500;">지사별 합계</td></tr>
   `;
   branchOrder.forEach(b => {
     const arr = byBranch[b];
@@ -822,6 +826,7 @@ function renderEmployees(list) {
       <tr class="hr-total-row">
         <td colspan="7">${esc(b)} (${arr.length}명)</td>
         <td class="num">${fmt(branchTotal)}</td>
+        <td class="num">${fmt(arr.reduce((s, e) => s + (monthlyOf(e.current_salary_thousand) || 0), 0))}</td>
         <td colspan="2"></td>
       </tr>
     `;
