@@ -3,6 +3,21 @@
 const $ = id => document.getElementById(id);
 const fmt = n => (n == null || isNaN(n)) ? '-' : Math.round(n).toLocaleString('ko-KR');
 
+/* 퇴직연금 목록 공통 — 급여 화면처럼 "입사일 순으로 한 줄 나열 → 전체 합계 → 지사별 합계 구역" */
+function pensionSortByHire(list) {
+  return [...list].sort((a, b) => (a.hire_date || '9999').localeCompare(b.hire_date || '9999') || (a.name || '').localeCompare(b.name || '', 'ko'));
+}
+function pensionBranchGroups(sortedList) {   // 지사는 정렬된 목록에서 처음 나오는 순서
+  const groups = [], idx = {};
+  sortedList.forEach(p => {
+    const b = p.branch || '(미지정)';
+    if (idx[b] === undefined) { idx[b] = groups.length; groups.push({ branch: b, arr: [] }); }
+    groups[idx[b]].arr.push(p);
+  });
+  return groups;
+}
+const pensionSectionRow = (cols, label) => `<tr><td colspan="${cols}" style="padding:10px 4px 4px; font-size:12px; color:var(--text-muted); font-weight:600;">${label}</td></tr>`;
+
 /* 콤마 표시되는 금액 입력칸(결정성과급, 결정연봉 등) 공용 헬퍼 —
    입력할 때마다 숫자만 남기고 콤마를 다시 붙여서, 입력 중에도 천단위 콤마가 보이게 함. */
 function formatAmountInputLive(input) {
@@ -1218,7 +1233,7 @@ function renderPensionStatus(list) {
   `;
   const subtotalHtml = (branch, arr) => `
     <tr class="hr-total-row" style="background:var(--surface);">
-      <td colspan="5">${esc(branch)} 소계 (${arr.length}명)</td>
+      <td colspan="5">${esc(branch)} (${arr.length}명)</td>
       <td class="num">${fmt(sum(arr,'cumulative_estimate'))}</td>
       <td class="num">${fmt(sum(arr,'total_contributed'))}</td>
       <td class="num">${fmt(sum(arr,'balance'))}</td>
@@ -1228,20 +1243,9 @@ function renderPensionStatus(list) {
     </tr>
   `;
 
-  // 지사별로 그룹 (원래 정렬 순서 유지, 지사 첫 등장 순서대로)
-  const branches = [];
-  const byBranch = {};
-  list.forEach(p => {
-    const b = p.branch || '(미지정)';
-    if (!byBranch[b]) { byBranch[b] = []; branches.push(b); }
-    byBranch[b].push(p);
-  });
-
-  let html = '';
-  branches.forEach(b => {
-    byBranch[b].forEach(p => { html += rowHtml(p); });
-    html += subtotalHtml(b, byBranch[b]);
-  });
+  // 입사일 순 한 줄 나열 (지사별 합계는 맨 아래 구역)
+  const sortedList = pensionSortByHire(list);
+  let html = sortedList.map(rowHtml).join('');
   html += `
     <tr class="hr-total-row">
       <td colspan="5">전체 합계 (${list.length}명)</td>
@@ -1253,6 +1257,8 @@ function renderPensionStatus(list) {
       <td></td>
     </tr>
   `;
+  html += pensionSectionRow(11, '지사별 합계');
+  pensionBranchGroups(sortedList).forEach(g => { html += subtotalHtml(g.branch, g.arr); });
   tbody.innerHTML = html;
 }
 
@@ -1294,7 +1300,7 @@ function renderPension(list, asOf) {
   `;
   const subtotalHtml = (branch, arr) => `
     <tr class="hr-total-row" style="background:var(--surface);">
-      <td colspan="5">${esc(branch)} 소계 (${arr.length}명)</td>
+      <td colspan="5">${esc(branch)} (${arr.length}명)</td>
       <td class="num">${fmt(sum(arr,'cumulative_estimate'))}</td>
       <td class="num">${fmt(sum(arr,'total_contributed'))}</td>
       <td class="num">${fmt(sum(arr,'balance'))}</td>
@@ -1307,20 +1313,9 @@ function renderPension(list, asOf) {
     </tr>
   `;
 
-  // 지사별로 그룹 (원래 정렬 순서 유지, 지사 첫 등장 순서대로)
-  const branches = [];
-  const byBranch = {};
-  list.forEach(p => {
-    const b = p.branch || '(미지정)';
-    if (!byBranch[b]) { byBranch[b] = []; branches.push(b); }
-    byBranch[b].push(p);
-  });
-
-  let html = '';
-  branches.forEach(b => {
-    byBranch[b].forEach(p => { html += rowHtml(p); });
-    html += subtotalHtml(b, byBranch[b]);
-  });
+  // 입사일 순 한 줄 나열 (지사별 합계는 맨 아래 구역)
+  const sortedList = pensionSortByHire(list);
+  let html = sortedList.map(rowHtml).join('');
   html += `
     <tr class="hr-total-row">
       <td colspan="5">전체 합계 (${list.length}명)</td>
@@ -1335,11 +1330,13 @@ function renderPension(list, asOf) {
       <td colspan="2"></td>
     </tr>
   `;
+  html += pensionSectionRow(15, '지사별 합계');
+  pensionBranchGroups(sortedList).forEach(g => { html += subtotalHtml(g.branch, g.arr); });
   tbody.innerHTML = html;
 
   // 불입 모달용 직원 셀렉트도 채워두기
   const sel = $('c_employee_id');
-  sel.innerHTML = list.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  sel.innerHTML = sortedList.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
 }
 
 /* ── 불입 기록 추가 ── */
@@ -3870,7 +3867,7 @@ async function printPensionInstallment(fromArg, toArg) {
     `;
     const subtotalHtml = (branch, arr) => `
       <tr class="hr-total-row">
-        <td colspan="5">${esc(branch)} 소계 (${arr.length}명)</td>
+        <td colspan="5">${esc(branch)} (${arr.length}명)</td>
         <td class="num">${fmt(sumBy(arr,'cumulative_estimate'))}</td>
         <td class="num">${fmt(sumBy(arr,'total_contributed'))}</td>
         <td class="num">${fmt(sumBy(arr,'balance'))}</td>
@@ -3880,12 +3877,8 @@ async function printPensionInstallment(fromArg, toArg) {
       </tr>
     `;
 
-    const branches = [];
-    const byBranch = {};
+    const sortedRows = pensionSortByHire(rows);
     rows.forEach(r => {
-      const b = r.branch || '(미지정)';
-      if (!byBranch[b]) { byBranch[b] = []; branches.push(b); }
-      byBranch[b].push(r);
       sumInstall += r.installment_amount || 0;
       sumAccrual += r.ytd_accrual || 0;
       sumPaid += r.ytd_paid || 0;
@@ -3894,11 +3887,7 @@ async function printPensionInstallment(fromArg, toArg) {
       sumBalance += r.balance || 0;
     });
 
-    let bodyHtml = '';
-    branches.forEach(b => {
-      byBranch[b].forEach(r => { bodyHtml += rowHtml(r); });
-      bodyHtml += subtotalHtml(b, byBranch[b]);
-    });
+    let bodyHtml = sortedRows.map(rowHtml).join('');
     bodyHtml += `
       <tr class="hr-total-row">
         <td colspan="5">전체 합계 (${rows.length}명)</td>
@@ -3910,6 +3899,8 @@ async function printPensionInstallment(fromArg, toArg) {
         <td class="num">${fmt(sumInstall)}</td>
       </tr>
     `;
+    bodyHtml += pensionSectionRow(11, '지사별 합계');
+    pensionBranchGroups(sortedRows).forEach(g => { bodyHtml += subtotalHtml(g.branch, g.arr); });
     $('pension_install_print_tbody').innerHTML = bodyHtml;
 
     $('pensionInstallPrintArea').style.display = 'block';
@@ -3974,17 +3965,10 @@ function pensionHistFiltered() {
     (!q || (e.name || '').includes(q)) && (!br || (e.branch || '(미지정)') === br));
 }
 
-/* 지사별 묶음: 입사일 순으로 정렬한 뒤, 지사는 처음 나오는 순서(= 입력 화면과 같은 순서)로 묶음.
-   각 지사 안에서도 입사일(같으면 이름) 순 */
+/* 급여 화면 방식: 입사일 순으로 한 줄 나열(sorted) + 맨 아래 지사별 합계 구역용 묶음(groups) */
 function pensionHistGroups(list) {
-  const sorted = [...list].sort((a, b) => (a.hire_date || '9999').localeCompare(b.hire_date || '9999') || (a.name || '').localeCompare(b.name || '', 'ko'));
-  const groups = [], idx = {};
-  sorted.forEach(e => {
-    const b = e.branch || '(미지정)';
-    if (idx[b] === undefined) { idx[b] = groups.length; groups.push({ branch: b, list: [] }); }
-    groups[idx[b]].list.push(e);
-  });
-  return groups;
+  const sorted = pensionSortByHire(list);
+  return { sorted, groups: pensionBranchGroups(sorted).map(g => ({ branch: g.branch, list: g.arr })) };
 }
 
 function pensionHistBlocksHtml(list, withDetail, forPrint) {
@@ -4018,11 +4002,11 @@ function pensionHistBlocksHtml(list, withDetail, forPrint) {
   const totalRow = (label, arr) => `<tr class="hr-total-row"><td colspan="2">${esc(label)}</td><td class="num"></td>
       <td class="num">${fmt(sumOf(arr, 'total_accrual'))}</td><td class="num"></td>
       <td class="num">${fmt(sumOf(arr, 'total_paid'))}</td><td class="num"></td><td class="num">${fmt(sumOf(arr, 'balance'))}</td></tr>`;
-  const groups = pensionHistGroups(list).map(g => ({
-    branch: g.branch, blocks: g.list.map(blockOf), sub: totalRow(`${g.branch} 소계 (${g.list.length}명)`, g.list),
-  }));
+  const H = pensionHistGroups(list);
+  const blocks = H.sorted.map(blockOf);
   const grand = totalRow(`전체 합계 (${list.length}명, ${asOf} 기준)`, list);
-  return { groups, grand };
+  const branchRows = pensionSectionRow(8, '지사별 합계') + H.groups.map(g => totalRow(`${g.branch} (${g.list.length}명)`, g.list)).join('');
+  return { blocks, grand, branchRows };
 }
 
 const PH_THEAD_BLOCKS = `<thead><tr><th style="white-space:nowrap; min-width:90px;">이름</th><th style="white-space:nowrap;">연도</th><th class="num">연초 누적추계액</th><th class="num" style="background:#f2f2f2;">당해 발생액</th><th class="num">연말(기준일) 누적추계액</th><th class="num" style="background:#f2f2f2;">당해 불입액</th><th class="num">누적 불입액</th><th class="num">잔액</th></tr></thead>`;
@@ -4039,8 +4023,10 @@ function pensionHistMatrixModel(list) {
     // 표시된 첫 연도 이전에 쌓인 금액(마감 이월분)은 "이전" 칸으로 — 합계가 연말 누적과 맞도록
     return { e, by, priorAcc: f ? f.begin_cumulative : 0, priorPaid: f ? f.cum_paid - f.paid_in_year : 0 };
   };
-  const groups = pensionHistGroups(list).map(g => ({ branch: g.branch, rows: g.list.map(mk) }));
-  const rows = groups.reduce((a, g) => a.concat(g.rows), []);
+  const H = pensionHistGroups(list);
+  const rows = H.sorted.map(mk);
+  const byId = {}; rows.forEach(r => { byId[r.e.id] = r; });
+  const groups = H.groups.map(g => ({ branch: g.branch, rows: g.list.map(e => byId[e.id]) }));
   return { years, rows, groups, showPrior: rows.some(r => r.priorAcc || r.priorPaid) };
 }
 
@@ -4078,9 +4064,13 @@ function pensionHistMatrixHtml(list, forPrint, part) {
       ${showAcc ? (showPrior ? `<td class="num">${fmt(colSum(rs, r => r.priorAcc))}</td>` : '') + years.map(y => `<td class="num">${fmt(colSum(rs, r => r.by[y] && r.by[y].accrual))}</td>`).join('') : ''}
       ${showPaid ? (showPrior ? `<td class="num${blPaid ? ' ph-bl' : ''}">${fmt(colSum(rs, r => r.priorPaid))}</td>` : '') + years.map((y, i) => `<td class="num${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${fmt(colSum(rs, r => r.by[y] && r.by[y].paid_in_year))}</td>`).join('') : ''}
       ${totals.map((t, i) => `<td class="num ph-str" style="${rightStyle(i)}">${fmt(colSum(rs, r => totVals(r.e)[t]))}</td>`).join('')}</tr>`;
-  const body = groups.map(g => g.rows.map(rowHtml).join('') + sumRow(`${g.branch} 소계 (${g.rows.length}명)`, g.rows, 'hr-total-row ph-sub')).join('');
-  const foot = `<tfoot>${sumRow(`전체 합계 (${rows.length}명)`, rows, 'ph-grand')}</tfoot>`;
-  return head + `<tbody>${body}</tbody>` + foot;
+  // 입사일 순 한 줄 나열 → 전체 합계 → 지사별 합계 구역 (급여 화면 방식)
+  const nCols = 3 + (showAcc ? nYears : 0) + (showPaid ? nYears : 0) + totals.length;
+  const body = rows.map(rowHtml).join('')
+    + sumRow(`전체 합계 (${rows.length}명)`, rows, 'hr-total-row ph-sub ph-grand')
+    + `<tr class="ph-seclabel"><td colspan="${nCols}" class="ph-secl">지사별 합계</td></tr>`
+    + groups.map(g => sumRow(`${g.branch} (${g.rows.length}명)`, g.rows, 'hr-total-row ph-sub')).join('');
+  return head + `<tbody>${body}</tbody>`;
 }
 
 function renderPensionHistory() {
@@ -4101,8 +4091,8 @@ function renderPensionHistory() {
   }
   table.className = 'table';
   $('pensionHistNote').innerHTML = '';
-  const { groups, grand } = pensionHistBlocksHtml(list, $('pensionHistDetail').checked, false);
-  table.innerHTML = PH_THEAD_BLOCKS + `<tbody>${groups.map(g => g.blocks.map(b => b.head + b.rows + b.tot).join('') + g.sub).join('')}${grand}</tbody>`;
+  const { blocks, grand, branchRows } = pensionHistBlocksHtml(list, $('pensionHistDetail').checked, false);
+  table.innerHTML = PH_THEAD_BLOCKS + `<tbody>${blocks.map(b => b.head + b.rows + b.tot).join('')}${grand}${branchRows}</tbody>`;
 }
 
 function downloadPensionHistoryExcel() {
@@ -4128,32 +4118,28 @@ function downloadPensionHistoryExcel() {
   years.forEach(y => yrRow.push(yl(y)));
   yrRow.push('발생합계', '불입합계', '차액(발생−불입)');
   const aoa = [[`㈜창현 퇴직연금(DC) 개인별·연도별 발생 및 불입 내역 — 기준일자 ${asOf}`], grpRow, yrRow];
-  const subRowsAt = [];          // 지사 소계 행 번호(1-based) — 전체 합계 계산용
-  const styleRows = [];          // 굵게/회색 처리할 행(0-based)
-  let no = 0;
-  groups.forEach(g => {
-    const firstR = aoa.length + 1;
-    g.rows.forEach(r => {
-      const R = aoa.length + 1;  // 엑셀 행 번호(1-based)
-      const line = [++no, r.e.name, r.e.branch || '', r.e.hire_date || ''];
-      if (showPrior) line.push(r.priorAcc);
-      years.forEach(y => line.push(r.by[y] ? r.by[y].accrual : 0));
-      if (showPrior) line.push(r.priorPaid);
-      years.forEach(y => line.push(r.by[y] ? r.by[y].paid_in_year : 0));
-      line.push({ f: `SUM(${col(accStart)}${R}:${col(accStart + nY - 1)}${R})` }, { f: `SUM(${col(paidStart)}${R}:${col(paidStart + nY - 1)}${R})` }, { f: `${col(totStart)}${R}-${col(totStart + 1)}${R}` });
-      aoa.push(line);
-    });
-    const lastR = aoa.length;
-    const sub = ['', `${g.branch} 소계 (${g.rows.length}명)`, '', ''];
-    for (let c = LEAD; c < totStart + 3; c++) sub.push({ f: `SUM(${col(c)}${firstR}:${col(c)}${lastR})` });
-    subRowsAt.push(aoa.length + 1);
-    styleRows.push(aoa.length);
-    aoa.push(sub);
+  const firstR = aoa.length + 1;
+  rows.forEach((r, i) => {
+    const R = aoa.length + 1;  // 엑셀 행 번호(1-based)
+    const line = [i + 1, r.e.name, r.e.branch || '', r.e.hire_date || ''];
+    if (showPrior) line.push(r.priorAcc);
+    years.forEach(y => line.push(r.by[y] ? r.by[y].accrual : 0));
+    if (showPrior) line.push(r.priorPaid);
+    years.forEach(y => line.push(r.by[y] ? r.by[y].paid_in_year : 0));
+    line.push({ f: `SUM(${col(accStart)}${R}:${col(accStart + nY - 1)}${R})` }, { f: `SUM(${col(paidStart)}${R}:${col(paidStart + nY - 1)}${R})` }, { f: `${col(totStart)}${R}-${col(totStart + 1)}${R}` });
+    aoa.push(line);
   });
+  const lastR = aoa.length;
   const totLine = ['', `전체 합계 (${rows.length}명)`, '', ''];
-  for (let c = LEAD; c < totStart + 3; c++) totLine.push({ f: subRowsAt.map(R => `${col(c)}${R}`).join('+') });
-  styleRows.push(aoa.length);
+  for (let c = LEAD; c < totStart + 3; c++) totLine.push({ f: `SUM(${col(c)}${firstR}:${col(c)}${lastR})` });
   aoa.push(totLine);
+  aoa.push(['', '지사별 합계']);
+  groups.forEach(g => {
+    const line = ['', `${g.branch} (${g.rows.length}명)`, '', ''];
+    const crit = `"${g.branch.replace(/"/g, '""')}"`;
+    for (let c = LEAD; c < totStart + 3; c++) line.push({ f: `SUMIF($C$${firstR}:$C$${lastR},${crit},${col(c)}$${firstR}:${col(c)}$${lastR})` });
+    aoa.push(line);
+  });
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   // 숫자 서식 + 열 너비 + 제목/그룹 머리글 병합
   const range = XLSX.utils.decode_range(ws['!ref']);
@@ -4165,11 +4151,11 @@ function downloadPensionHistoryExcel() {
 
   // 시트2: 개인별 세로 목록
   const v = [['이름', '지사', '부서', '직급', '입사일', '가입일', '연도', '연도 종료일(기준일)', '연초 누적추계액', '당해 발생액', '연말(기준일) 누적추계액', '당해 불입액', '누적 불입액', '잔액']];
-  pensionHistGroups(list).forEach(g => g.list.forEach(e => e.years.forEach(y => v.push([e.name, e.branch || '', e.department || '', e.position || '', e.hire_date || '', e.enroll_date || e.hire_date || '', y.year, y.end_date, y.begin_cumulative, y.accrual, y.end_cumulative, y.paid_in_year, y.cum_paid, y.balance]))));
+  pensionHistGroups(list).sorted.forEach(e => e.years.forEach(y => v.push([e.name, e.branch || '', e.department || '', e.position || '', e.hire_date || '', e.enroll_date || e.hire_date || '', y.year, y.end_date, y.begin_cumulative, y.accrual, y.end_cumulative, y.paid_in_year, y.cum_paid, y.balance])));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(v), '개인별 연도 목록');
   // 시트3: 불입 일자별
   const det = [['이름', '지사', '불입일자', '불입액', '비고']];
-  pensionHistGroups(list).forEach(g => g.list.forEach(e => e.years.forEach(y => (y.contribs || []).forEach(c => det.push([e.name, e.branch || '', c.date, c.amount, c.note || ''])))));
+  pensionHistGroups(list).sorted.forEach(e => e.years.forEach(y => (y.contribs || []).forEach(c => det.push([e.name, e.branch || '', c.date, c.amount, c.note || '']))));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(det), '불입 일자별 내역');
   XLSX.writeFile(wb, `퇴직연금_개인별연도별내역_${asOf}.xlsx`);
 }
@@ -4196,11 +4182,11 @@ function printPensionHistory() {
     _printPensionArea('pensionHistoryPrintArea', 'pensionHistLandscapeStyle', 9);
     return;
   }
-  const { groups, grand } = pensionHistBlocksHtml(list, $('pensionHistDetail').checked, true);
+  const { blocks, grand, branchRows } = pensionHistBlocksHtml(list, $('pensionHistDetail').checked, true);
   $('pension_hist_print_body').innerHTML =
     `<table class="table mc-framed-table" style="width:100%; font-size:11px;">${PH_THEAD_BLOCKS}` +
-    groups.map(g => g.blocks.map(b => `<tbody class="ph-block">${b.head}${b.rows}${b.tot}</tbody>`).join('') + `<tbody>${g.sub}</tbody>`).join('') +
-    `<tbody>${grand}</tbody></table>`;
+    blocks.map(b => `<tbody class="ph-block">${b.head}${b.rows}${b.tot}</tbody>`).join('') +
+    `<tbody>${grand}${branchRows}</tbody></table>`;
   _printPensionArea('pensionHistoryPrintArea', 'pensionHistLandscapeStyle', 9);
 }
 
@@ -4259,11 +4245,11 @@ async function printPensionDraft() {
       ${cols.map((f, i) => `<td class="num" style="${bgs[i]}">${fmt(f(p))}</td>`).join('')}</tr>`;
     const totalHtml = (label, arr) => `<tr class="hr-total-row"><td colspan="5">${esc(label)}</td>${cols.map(f => `<td class="num">${fmt(sumBy(arr, f))}</td>`).join('')}</tr>`;
 
-    const branches = [], byBranch = {};
-    list.forEach(p => { const b = p.branch || '(미지정)'; if (!byBranch[b]) { byBranch[b] = []; branches.push(b); } byBranch[b].push(p); });
-    let html = '';
-    branches.forEach(b => { byBranch[b].forEach(p => { html += rowHtml(p); }); html += totalHtml(`${b} 소계 (${byBranch[b].length}명)`, byBranch[b]); });
+    const sortedList = pensionSortByHire(list);
+    let html = sortedList.map(rowHtml).join('');
     html += totalHtml(`전체 합계 (${list.length}명)`, list);
+    html += pensionSectionRow(12, '지사별 합계');
+    pensionBranchGroups(sortedList).forEach(g => { html += totalHtml(`${g.branch} (${g.arr.length}명)`, g.arr); });
     $('pension_draft_print_tbody').innerHTML = html;
     _printPensionArea('pensionDraftPrintArea', 'pensionDraftLandscapeStyle', 9);
   } catch (e) {
@@ -4301,7 +4287,7 @@ function printPensionRegister() {
   `;
   const subtotalHtml = (branch, arr) => `
     <tr class="hr-total-row">
-      <td colspan="5">${esc(branch)} 소계 (${arr.length}명)</td>
+      <td colspan="5">${esc(branch)} (${arr.length}명)</td>
       <td class="num">${fmt(sum(arr,'cumulative_estimate'))}</td>
       <td class="num">${fmt(sum(arr,'total_contributed'))}</td>
       <td class="num">${fmt(sum(arr,'balance'))}</td>
@@ -4310,19 +4296,9 @@ function printPensionRegister() {
     </tr>
   `;
 
-  const branches = [];
-  const byBranch = {};
-  list.forEach(p => {
-    const b = p.branch || '(미지정)';
-    if (!byBranch[b]) { byBranch[b] = []; branches.push(b); }
-    byBranch[b].push(p);
-  });
-
-  let html = '';
-  branches.forEach(b => {
-    byBranch[b].forEach(p => { html += rowHtml(p); });
-    html += subtotalHtml(b, byBranch[b]);
-  });
+  // 입사일 순 한 줄 나열 (지사별 합계는 맨 아래 구역)
+  const sortedList = pensionSortByHire(list);
+  let html = sortedList.map(rowHtml).join('');
   html += `
     <tr class="hr-total-row">
       <td colspan="5">전체 합계 (${list.length}명)</td>
@@ -4333,6 +4309,8 @@ function printPensionRegister() {
       <td class="num">${fmt(sum(list,'ytd_paid'))}</td>
     </tr>
   `;
+  html += pensionSectionRow(10, '지사별 합계');
+  pensionBranchGroups(sortedList).forEach(g => { html += subtotalHtml(g.branch, g.arr); });
   $('pension_print_tbody').innerHTML = html;
 
   $('pensionPrintArea').style.display = 'block';
