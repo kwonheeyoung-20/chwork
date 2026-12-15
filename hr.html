@@ -9,7 +9,7 @@
 <script>document.documentElement.setAttribute("data-theme", localStorage.getItem("chwork_theme") || "light");</script>
 <script>document.documentElement.setAttribute("data-font", localStorage.getItem("chwork_font") || "default");</script>
   <link rel="stylesheet" href="assets/styles.css">
-  <link rel="stylesheet" href="assets/hr.css?v=20261215c">
+  <link rel="stylesheet" href="assets/hr.css?v=20261215d">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#c82828">
   <link rel="icon" href="icons/icon-192.png">
@@ -298,11 +298,12 @@
                   <th>입사일</th><th>재직상태</th>
                   <th>고용형태(현재)</th>
                   <th class="num">현재 연봉(천원)</th>
+                  <th class="num">월급여(천원)</th>
                   <th>DC가입</th><th></th>
                 </tr>
               </thead>
               <tbody id="empTbody">
-                <tr><td colspan="10" style="text-align:center; color:var(--text-muted); padding:24px;">불러오는 중…</td></tr>
+                <tr><td colspan="11" style="text-align:center; color:var(--text-muted); padding:24px;">불러오는 중…</td></tr>
               </tbody>
             </table>
           </div>
@@ -2281,7 +2282,7 @@
 </div>
 
 <script src="assets/theme.js"></script>
-<script src="assets/hr.js?v=20261215c"></script>
+<script src="assets/hr.js?v=20261215d"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
