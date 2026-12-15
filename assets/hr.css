@@ -451,7 +451,8 @@
 /* 개인별·연도별 내역 — 가로(엑셀형) 보기: 이름 열은 왼쪽 고정, 발생합계·불입합계·차액은 오른쪽 끝 고정 */
 #pensionHistTable.ph-matrix th, #pensionHistTable.ph-matrix td { white-space: nowrap; padding: 5px 8px; }
 #pensionHistTable.ph-matrix thead th { background: #e8eef9; color: #1f3a6b; text-align: center; position: sticky; top: 0; z-index: 3; }
-#pensionHistTable.ph-matrix thead tr.ph-grp th { background: #cfdcf2; font-weight: 700; }
+#pensionHistTable.ph-matrix thead tr.ph-grp th { background: #cfdcf2; font-weight: 700; height: 30px; text-align: left; }
+#pensionHistTable.ph-matrix thead tr.ph-yr th { top: 30px; }
 #pensionHistTable.ph-matrix .ph-stl { position: sticky; left: 0; background: #fff; z-index: 2; min-width: 84px; box-shadow: 1px 0 0 var(--border, #ddd); }
 #pensionHistTable.ph-matrix thead .ph-stl { z-index: 5; background: #e8eef9; }
 #pensionHistTable.ph-matrix .ph-str { position: sticky; background: #eef6ee; z-index: 2; min-width: 112px; font-weight: 600; }
@@ -464,3 +465,19 @@
 #pensionHistoryPrintArea table.ph-matrix .ph-str { background: #eef6ee !important; font-weight: 700; }
 #pensionHistoryPrintArea table.ph-matrix .ph-zero { color: #999; }
 #pensionHistoryPrintArea table.ph-matrix .ph-stl, #pensionHistoryPrintArea table.ph-matrix .ph-str, #pensionHistoryPrintArea table.ph-matrix thead th, #pensionHistoryPrintArea table.ph-matrix tfoot td { position: static !important; box-shadow: none !important; }
+
+/* 발생액 / 불입액 구분: 머리글 색(발생=파랑, 불입=주황) + 불입 첫 칸의 굵은 경계선 + 불입 칸 옅은 배경 */
+#pensionHistTable.ph-matrix thead th.ph-acc-g { background: #b9cdee; color: #17325f; }
+#pensionHistTable.ph-matrix thead th.ph-acc-h { background: #e3ecfa; }
+#pensionHistTable.ph-matrix thead th.ph-paid-g { background: #f6c58f; color: #6b3a05; }
+#pensionHistTable.ph-matrix thead th.ph-paid-h { background: #fdebd2; color: #6b3a05; }
+#pensionHistTable.ph-matrix .ph-gt { position: sticky; left: 96px; display: inline-block; white-space: nowrap; }
+#pensionHistTable.ph-matrix td.ph-paid { background: #fffaf2; }
+#pensionHistTable.ph-matrix .ph-bl { border-left: 3px solid #d98a2b !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-g { background: #b9cdee !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-h { background: #e3ecfa !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-g { background: #f6c58f !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-h { background: #fdebd2 !important; }
+#pensionHistoryPrintArea table.ph-matrix td.ph-paid { background: #fffaf2 !important; }
+#pensionHistoryPrintArea table.ph-matrix .ph-bl { border-left: 2.5px solid #d98a2b !important; }
+#pensionHistoryPrintArea table.ph-matrix thead tr.ph-grp th { text-align: left; }

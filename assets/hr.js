@@ -4024,21 +4024,21 @@ function pensionHistMatrixHtml(list, forPrint) {
   const nYears = years.length + (showPrior ? 1 : 0);
   const head = `<thead>
     <tr class="ph-grp"><th class="ph-stl" rowspan="2">성명</th><th rowspan="2">지사</th><th rowspan="2">입사일</th>
-      <th colspan="${nYears}">연도별 퇴직연금 발생액 (원, 해당 연도 증가분 — 자동계산)</th>
-      <th colspan="${nYears}">연도별 실제 퇴직연금 불입액 (원)</th>
+      <th colspan="${nYears}" class="ph-acc-g"><span class="ph-gt">■ 연도별 퇴직연금 발생액 (원, 해당 연도 증가분 — 자동계산)</span></th>
+      <th colspan="${nYears}" class="ph-paid-g ph-bl"><span class="ph-gt">■ 연도별 실제 퇴직연금 불입액 (원)</span></th>
       <th class="ph-str ph-r1" rowspan="2">발생합계</th><th class="ph-str ph-r2" rowspan="2">불입합계</th><th class="ph-str ph-r3" rowspan="2">차액<br><span style="font-weight:400; font-size:10px;">(발생−불입)</span></th></tr>
-    <tr>${showPrior ? '<th>이전 누적</th>' : ''}${years.map(y => `<th>${yl(y)}</th>`).join('')}${showPrior ? '<th>이전 누적</th>' : ''}${years.map(y => `<th>${yl(y)}</th>`).join('')}</tr></thead>`;
+    <tr class="ph-yr">${showPrior ? '<th class="ph-acc-h">이전 누적</th>' : ''}${years.map(y => `<th class="ph-acc-h">${yl(y)}</th>`).join('')}${showPrior ? '<th class="ph-paid-h ph-bl">이전 누적</th>' : ''}${years.map((y, i) => `<th class="ph-paid-h${!showPrior && i === 0 ? ' ph-bl' : ''}">${yl(y)}</th>`).join('')}</tr></thead>`;
   const body = rows.map((r, i) => {
     const e = r.e;
     return `<tr><td class="ph-stl">${esc(e.name)}</td><td>${esc(e.branch || '-')}</td><td>${esc(e.hire_date || '-')}</td>
       ${showPrior ? `<td class="num">${cell(r.priorAcc)}</td>` : ''}${years.map(y => r.by[y] && r.by[y].vest_note ? `<td class="num" title="${esc(r.by[y].vest_note)}" style="background:#fff3d6;">${cell(r.by[y].accrual)}<sup>*</sup></td>` : `<td class="num">${r.by[y] ? cell(r.by[y].accrual) : '<span class="ph-zero">-</span>'}</td>`).join('')}
-      ${showPrior ? `<td class="num">${cell(r.priorPaid)}</td>` : ''}${years.map(y => `<td class="num">${r.by[y] ? cell(r.by[y].paid_in_year) : '<span class="ph-zero">-</span>'}</td>`).join('')}
+      ${showPrior ? `<td class="num ph-paid ph-bl">${cell(r.priorPaid)}</td>` : ''}${years.map((y, i) => `<td class="num ph-paid${!showPrior && i === 0 ? ' ph-bl' : ''}">${r.by[y] ? cell(r.by[y].paid_in_year) : '<span class="ph-zero">-</span>'}</td>`).join('')}
       <td class="num ph-str ph-r1">${fmt(e.total_accrual)}</td><td class="num ph-str ph-r2">${fmt(e.total_paid)}</td><td class="num ph-str ph-r3 ${e.balance > 0 ? 'negative' : ''}">${fmt(e.balance)}</td></tr>`;
   }).join('');
   const colSum = (get) => rows.reduce((s, r) => s + (get(r) || 0), 0);
   const foot = `<tfoot><tr><td class="ph-stl" style="background:#d9d9d9;">합계 (${rows.length}명)</td><td style="background:#d9d9d9;"></td><td style="background:#d9d9d9;"></td>
       ${showPrior ? `<td class="num">${fmt(colSum(r => r.priorAcc))}</td>` : ''}${years.map(y => `<td class="num">${fmt(colSum(r => r.by[y] && r.by[y].accrual))}</td>`).join('')}
-      ${showPrior ? `<td class="num">${fmt(colSum(r => r.priorPaid))}</td>` : ''}${years.map(y => `<td class="num">${fmt(colSum(r => r.by[y] && r.by[y].paid_in_year))}</td>`).join('')}
+      ${showPrior ? `<td class="num ph-bl">${fmt(colSum(r => r.priorPaid))}</td>` : ''}${years.map((y, i) => `<td class="num${!showPrior && i === 0 ? ' ph-bl' : ''}">${fmt(colSum(r => r.by[y] && r.by[y].paid_in_year))}</td>`).join('')}
       <td class="num ph-str ph-r1">${fmt(colSum(r => r.e.total_accrual))}</td><td class="num ph-str ph-r2">${fmt(colSum(r => r.e.total_paid))}</td><td class="num ph-str ph-r3">${fmt(colSum(r => r.e.balance))}</td></tr></tfoot>`;
   return head + `<tbody>${body}</tbody>` + foot;
 }
