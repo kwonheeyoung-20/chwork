@@ -427,9 +427,14 @@ class handler(BaseHTTPRequestHandler):
                 est, paid = est_paid(plan, eid, d)
                 if y in h and (y < as_of_year or d.endswith("-12-31")):
                     est = h[y]  # 마감된 과거 연도는 저장된 값 우선 (기존 화면과 동일)
+                elif b.get("pension_baseline_date") and d < b["pension_baseline_date"][:10]:
+                    # 기준일(baseline) 이전 연도인데 확정값 행이 없는 경우: 함수는 이 날짜에도 기준금액을 그대로 돌려줘서
+                    # (재입사자·최근 입사자에서) 입사 전 연도에 큰 금액과 다음 해 마이너스가 생김 → 만 1년 전이면 0, 이후면 직전 값 유지.
+                    est = 0 if (not vest_date or d < vest_date) else prev_est
                 items = by_year.get(y, [])
                 entry_part = None
-                if vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y and not b.get("pension_baseline_date"):
+                is_vest_year = bool(vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y and prev_est == 0)
+                if is_vest_year and not b.get("pension_baseline_date"):
                     # 입사연도분(입사일~입사연도 12/31)과 당해분을 나눠서 기록 — 연봉 이력으로 함수와 같은 방식(일할, 천원 올림)으로 계산
                     try:
                         if sal_rows is None:
@@ -449,7 +454,7 @@ class handler(BaseHTTPRequestHandler):
                     "entry_part": entry_part,
                     "own_part": (round(est - prev_est) - entry_part) if entry_part is not None else None,
                     "vest_note": (f"입사연도({plan['hire_year']}년)분 포함 — 만 1년 충족일 {vest_date}부터 발생"
-                                  if vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y else ""),
+                                  if is_vest_year else ""),
                 })
                 prev_est, prev_paid = est, paid
             last = years[-1] if years else None
