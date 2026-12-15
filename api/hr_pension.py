@@ -312,8 +312,8 @@ class handler(BaseHTTPRequestHandler):
         누적 불입액도 pension_status_as_of 의 as_of_paid 를 그대로 써서 현황 화면 값과 일치시킴."""
         import datetime
         kst_today = (datetime.datetime.utcnow() + datetime.timedelta(hours=9)).date()
-        as_of = (qs.get("as_of", [None])[0] or kst_today.isoformat())[:10]
-        include_retired = qs.get("include_retired", ["0"])[0] == "1"
+        as_of = ((qs.get("as_of") or [None])[0] or kst_today.isoformat())[:10]
+        include_retired = (qs.get("include_retired") or ["0"])[0] == "1"
         as_of_year = int(as_of[:4])
 
         base = rest_request("GET", "pension_status?select=*")
@@ -339,7 +339,7 @@ class handler(BaseHTTPRequestHandler):
         # 직원별로 표시할 연도 범위 결정 (기존 퇴사자 정산 연도별 표와 같은 규칙)
         plans = []
         all_years = set()
-        only_id = (qs.get("only", [None])[0] or None)
+        only_id = ((qs.get("only") or [None])[0] or None)
         for b in base:
             eid = b["id"]
             if only_id and eid != only_id:
