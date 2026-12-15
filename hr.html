@@ -9,7 +9,7 @@
 <script>document.documentElement.setAttribute("data-theme", localStorage.getItem("chwork_theme") || "light");</script>
 <script>document.documentElement.setAttribute("data-font", localStorage.getItem("chwork_font") || "default");</script>
   <link rel="stylesheet" href="assets/styles.css">
-  <link rel="stylesheet" href="assets/hr.css?v=20261215e">
+  <link rel="stylesheet" href="assets/hr.css?v=20261215j">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#c82828">
   <link rel="icon" href="icons/icon-192.png">
@@ -400,6 +400,7 @@
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span style="font-size:10px; color:var(--text-muted); font-weight:600; white-space:nowrap;">📤 내보내기</span>
               <button class="secondary" onclick="downloadPensionHistoryExcel()">엑셀 다운로드</button>
+              <select id="pensionHistPrintDir" class="hr-input" title="가로 보기 출력 방향" style="width:auto; padding:4px 6px;"><option value="portrait">세로</option><option value="landscape">가로</option></select>
               <button class="secondary" onclick="printPensionHistory()">🖨 인쇄</button>
             </div>
           </div>
@@ -2282,7 +2283,7 @@
 </div>
 
 <script src="assets/theme.js"></script>
-<script src="assets/hr.js?v=20261215e"></script>
+<script src="assets/hr.js?v=20261215j"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
