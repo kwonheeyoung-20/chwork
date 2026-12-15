@@ -1692,8 +1692,19 @@
 
 <!-- 불입 내역 조회/삭제 모달 -->
 <div id="historyModal" class="hr-modal-backdrop" style="display:none;">
-  <div class="hr-modal" style="width:640px;">
+  <div class="hr-modal" style="width:760px;">
     <h2 id="historyModalTitle">불입/보정 내역</h2>
+
+    <h3 style="font-size:13px; margin-bottom:4px;">발생액 연도별 기록</h3>
+    <p style="font-size:11px; color:var(--text-muted); margin-bottom:6px;">연도별 누적추계액과 그 해 발생액입니다. 만 1년 미만 입사자는 입사연도 발생이 0이고, 만 1년 충족한 해의 발생액에 입사연도분이 합계로 들어갑니다(아래 비고에 내역 표시).</p>
+    <div class="table-wrap">
+      <table class="table" id="accrualDetailTable" style="font-size:12px;">
+        <thead><tr><th>연도</th><th class="num">연초 누적</th><th class="num">당해 발생액</th><th class="num">연말(기준일) 누적</th><th class="num">불입 누계</th><th>비고</th></tr></thead>
+        <tbody id="accrualDetailTbody"><tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:12px;">불러오는 중…</td></tr></tbody>
+      </table>
+    </div>
+
+    <div style="height:18px;"></div>
 
     <h3 style="font-size:13px; margin-bottom:8px;">불입 기록</h3>
     <div class="table-wrap">
