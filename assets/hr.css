@@ -460,7 +460,7 @@
 #pensionHistTable.ph-matrix .ph-r1 { right: 224px; } #pensionHistTable.ph-matrix .ph-r2 { right: 112px; box-shadow: -1px 0 0 var(--border, #ddd); } #pensionHistTable.ph-matrix .ph-r3 { right: 0; }
 #pensionHistTable.ph-matrix .ph-zero { color: #bbb; }
 #pensionHistTable.ph-matrix tfoot td { position: sticky; bottom: 0; background: #d9d9d9; font-weight: 700; z-index: 2; }
-#pensionHistoryPrintArea table.ph-matrix th, #pensionHistoryPrintArea table.ph-matrix td { white-space: nowrap; padding: 2px 3px; }
+#pensionHistoryPrintArea table.ph-matrix th, #pensionHistoryPrintArea table.ph-matrix td { white-space: nowrap; padding: 3px 1.5px; }
 #pensionHistoryPrintArea table.ph-matrix thead th { background: #e8eef9 !important; text-align: center; }
 #pensionHistoryPrintArea table.ph-matrix .ph-str { background: #eef6ee !important; font-weight: 700; }
 #pensionHistoryPrintArea table.ph-matrix .ph-zero { color: #999; }
@@ -480,7 +480,8 @@
 #pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-h { background: #fdebd2 !important; }
 #pensionHistoryPrintArea table.ph-matrix td.ph-paid { background: #fffaf2 !important; }
 #pensionHistoryPrintArea table.ph-matrix .ph-bl { border-left: 2.5px solid #d98a2b !important; }
-#pensionHistoryPrintArea table.ph-matrix thead tr.ph-grp th { text-align: left; }
+#pensionHistoryPrintArea table.ph-matrix thead tr.ph-grp th { text-align: center !important; }
+#pensionHistoryPrintArea table.ph-matrix thead tr.ph-grp th .ph-gt { position: static !important; display: inline; }
 
 /* 개인별·연도별 내역: 지사별 소계 행 / 전체 합계 행 */
 #pensionHistTable.ph-matrix tr.ph-sub td { background: #ececec; font-weight: 700; border-top: 1.5px solid #aaa; }
@@ -497,3 +498,13 @@
 /* 지사별 합계 구역 제목 줄 */
 #pensionHistTable.ph-matrix td.ph-secl { background: #fff; text-align: left; font-weight: 600; color: var(--text-muted, #777); padding-top: 12px; border-bottom: 0; }
 #pensionHistoryPrintArea table.ph-matrix td.ph-secl { background: #fff !important; text-align: left; font-weight: 700; padding-top: 6px; border: 0 !important; }
+
+/* 출력물: 흑백 프린터에서도 발생금액/불입금액이 구분되도록 명암 차이를 크게 — 발생=진한 바탕+흰 글자, 불입=연한 바탕+굵은 테두리 */
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-g { background: #1f3a6b !important; color: #fff !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-h { background: #9fb6dc !important; color: #0b1f3f !important; font-weight: 700; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-g { background: #fff4e2 !important; color: #5a2e00 !important; border: 2px solid #b36a00 !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-h { background: #fffaf0 !important; color: #5a2e00 !important; font-weight: 700; border-bottom: 2px solid #b36a00 !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-t-acc { background: #1f3a6b !important; color: #fff !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-t-paid { background: #fff4e2 !important; color: #5a2e00 !important; border: 2px solid #b36a00 !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-t-bal { background: #e6e6e6 !important; color: #111 !important; }
+#pensionHistoryPrintArea table.ph-matrix thead th.ph-acc-g .ph-gt, #pensionHistoryPrintArea table.ph-matrix thead th.ph-paid-g .ph-gt { font-weight: 800; }

@@ -4046,9 +4046,9 @@ function pensionHistMatrixHtml(list, forPrint, part) {
   const totLabel = { acc: '발생합계', paid: '불입합계', bal: '차액<br><span style="font-weight:400; font-size:10px;">(발생−불입)</span>' };
   const head = `<thead>
     <tr class="ph-grp"><th class="ph-stl" rowspan="2">성명</th><th rowspan="2">지사</th><th rowspan="2">입사일</th>
-      ${showAcc ? `<th colspan="${nYears}" class="ph-acc-g"><span class="ph-gt">■ 연도별 퇴직연금 발생액 (원, 해당 연도 증가분 — 자동계산)</span></th>` : ''}
-      ${showPaid ? `<th colspan="${nYears}" class="ph-paid-g${blPaid ? ' ph-bl' : ''}"><span class="ph-gt">■ 연도별 실제 퇴직연금 불입액 (원)</span></th>` : ''}
-      ${totals.map((t, i) => `<th class="ph-str" style="${rightStyle(i)}" rowspan="2">${totLabel[t]}</th>`).join('')}</tr>
+      ${showAcc ? `<th colspan="${nYears}" class="ph-acc-g"><span class="ph-gt">■ 발생금액 — 연도별 퇴직연금 발생액 (원, 해당 연도 증가분 — 자동계산)</span></th>` : ''}
+      ${showPaid ? `<th colspan="${nYears}" class="ph-paid-g${blPaid ? ' ph-bl' : ''}"><span class="ph-gt">□ 불입금액 — 연도별 실제 퇴직연금 불입액 (원)</span></th>` : ''}
+      ${totals.map((t, i) => `<th class="ph-str ph-t-${t}" style="${rightStyle(i)}" rowspan="2">${totLabel[t]}</th>`).join('')}</tr>
     <tr class="ph-yr">${showAcc ? (showPrior ? '<th class="ph-acc-h">이전 누적</th>' : '') + years.map(y => `<th class="ph-acc-h">${yl(y)}</th>`).join('') : ''}${showPaid ? (showPrior ? `<th class="ph-paid-h${blPaid ? ' ph-bl' : ''}">이전 누적</th>` : '') + years.map((y, i) => `<th class="ph-paid-h${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${yl(y)}</th>`).join('') : ''}</tr></thead>`;
   const totVals = (e) => ({ acc: e.total_accrual, paid: e.total_paid, bal: e.balance });
   const rowHtml = (r) => {
@@ -4109,8 +4109,8 @@ function downloadPensionHistoryExcel() {
   const accStart = LEAD, paidStart = LEAD + nY, totStart = LEAD + nY * 2;   // 0-based 열 번호
   const col = c => XLSX.utils.encode_col(c);
   const grpRow = Array(LEAD + nY * 2 + 3).fill('');
-  grpRow[accStart] = '연도별 퇴직연금 발생액 (원, 해당 연도 증가분)';
-  grpRow[paidStart] = '연도별 실제 퇴직연금 불입액 (원)';
+  grpRow[accStart] = '■ 발생금액 — 연도별 퇴직연금 발생액 (원, 해당 연도 증가분)';
+  grpRow[paidStart] = '□ 불입금액 — 연도별 실제 퇴직연금 불입액 (원)';
   const yrRow = ['No', '성명', '지사', '입사일'];
   if (showPrior) yrRow.push('이전 누적');
   years.forEach(y => yrRow.push(yl(y)));
@@ -4171,15 +4171,18 @@ function printPensionHistory() {
       <div style="font-weight:700; font-size:12px; margin:4px 0 6px;">${title}</div>
       <table class="table mc-framed-table ph-matrix" id="${id}" style="width:100%; font-size:9px;">${pensionHistMatrixHtml(list, true, part)}</table></div>`;
     $('pension_hist_print_body').innerHTML = mk('pensionHistPrintTable1', 'acc', '[1/2] 연도별 퇴직연금 발생액') + mk('pensionHistPrintTable2', 'paid', '[2/2] 연도별 실제 퇴직연금 불입액 (발생합계·차액 포함)');
+    // 출력 방향 선택: 세로(여백 10mm → 인쇄 가능 폭 약 718px) / 가로(약 1040px). 각 페이지를 폭에 맞게 축소
+    const dir = ($('pensionHistPrintDir') && $('pensionHistPrintDir').value) === 'landscape' ? 'landscape' : 'portrait';
+    const AVAIL = dir === 'landscape' ? 1040 : 700;
     const area = $('pensionHistoryPrintArea');
-    area.style.display = 'block'; area.style.width = '1040px';
+    area.style.display = 'block'; area.style.width = AVAIL + 'px';
     ['pensionHistPrintTable1', 'pensionHistPrintTable2'].forEach(id => {
-      const t = $(id), need = t.scrollWidth, avail = 1040;
-      if (need > avail) t.style.zoom = String(Math.max(0.45, avail / need));
+      const t = $(id), need = t.scrollWidth;
+      if (need > AVAIL) t.style.zoom = String(Math.max(0.4, AVAIL / need));
     });
     area.style.width = '';
     area.style.display = 'none';
-    _printPensionArea('pensionHistoryPrintArea', 'pensionHistLandscapeStyle', 9);
+    _printPensionArea('pensionHistoryPrintArea', 'pensionHistLandscapeStyle', 9, dir);
     return;
   }
   const { blocks, grand, branchRows } = pensionHistBlocksHtml(list, $('pensionHistDetail').checked, true);
@@ -4191,13 +4194,13 @@ function printPensionHistory() {
 }
 
 /* 공통: 가로 인쇄용 임시 스타일을 붙이고 인쇄한 뒤 원상복구 */
-function _printPensionArea(areaId, styleId, fontPx) {
+function _printPensionArea(areaId, styleId, fontPx, orientation) {
   const area = $(areaId);
   area.style.display = 'block';
   const st = document.createElement('style');
   st.id = styleId;
   st.textContent = `
-    @page { size: landscape; margin: 10mm; }
+    @page { size: ${orientation === 'portrait' ? 'portrait' : 'landscape'}; margin: 10mm; }
     @media print {
       #${areaId} table { font-size: ${fontPx}px; border-collapse: collapse; width: 100%; }
       #${areaId} th, #${areaId} td { padding: 3px 5px; line-height: 1.3; }
