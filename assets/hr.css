@@ -481,3 +481,15 @@
 #pensionHistoryPrintArea table.ph-matrix td.ph-paid { background: #fffaf2 !important; }
 #pensionHistoryPrintArea table.ph-matrix .ph-bl { border-left: 2.5px solid #d98a2b !important; }
 #pensionHistoryPrintArea table.ph-matrix thead tr.ph-grp th { text-align: left; }
+
+/* 개인별·연도별 내역: 지사별 소계 행 / 전체 합계 행 */
+#pensionHistTable.ph-matrix tr.ph-sub td { background: #ececec; font-weight: 700; border-top: 1.5px solid #aaa; }
+#pensionHistTable.ph-matrix tr.ph-sub td.ph-stl { background: #ececec; }
+#pensionHistTable.ph-matrix tr.ph-sub td.ph-str { background: #dfe9df; }
+#pensionHistTable.ph-matrix tfoot tr.ph-grand td.ph-stl { background: #d9d9d9; z-index: 4; }
+#pensionHistTable.ph-matrix tfoot tr.ph-grand td.ph-str { background: #c9dcc9; z-index: 4; }
+#pensionHistoryPrintArea table.ph-matrix tr.ph-sub td { background: #ececec !important; font-weight: 700; border-top: 1.5px solid #888; }
+#pensionHistoryPrintArea table.ph-matrix tr.ph-sub td.ph-str { background: #dfe9df !important; }
+#pensionHistoryPrintArea table.ph-matrix tr.ph-grand td { background: #d9d9d9 !important; font-weight: 700; border-top: 2px solid #555; }
+#pensionHistoryPrintArea table.ph-matrix tr.ph-grand td.ph-str { background: #c9dcc9 !important; }
+#pensionHistTable.ph-matrix .ph-str { box-shadow: -1px 0 0 var(--border, #ddd); }
