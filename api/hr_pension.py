@@ -384,6 +384,19 @@ class handler(BaseHTTPRequestHandler):
                 by_year.setdefault(int(c["contribution_date"][:4]), []).append({
                     "date": c["contribution_date"][:10], "amount": c.get("amount") or 0, "note": c.get("note") or "",
                 })
+            # 만 1년 충족일(입사일+1년-1일): 입사 당해연도는 발생 0, 충족한 해의 발생액에 입사연도분이 합계로 들어감
+            vest_date = None
+            hd = b.get("hire_date") or ""
+            if len(hd) >= 10:
+                try:
+                    hy, hm, hdd = int(hd[:4]), int(hd[5:7]), int(hd[8:10])
+                    try:
+                        anniv = datetime.date(hy + 1, hm, hdd)
+                    except ValueError:  # 2/29 입사
+                        anniv = datetime.date(hy + 1, hm, 28)
+                    vest_date = (anniv - datetime.timedelta(days=1)).isoformat()
+                except ValueError:
+                    vest_date = None
             for y in range(plan["start"], plan["end"] + 1):
                 d = end_date_of(plan, y)
                 est, paid = est_paid(plan, eid, d)
@@ -399,6 +412,8 @@ class handler(BaseHTTPRequestHandler):
                     "cum_paid": round(paid),
                     "balance": round(est - paid),
                     "contribs": items,
+                    "vest_note": (f"입사연도({plan['hire_year']}년)분 포함 — 만 1년 충족일 {vest_date}부터 발생"
+                                  if vest_date and int(vest_date[:4]) == y and plan["hire_year"] < y else ""),
                 })
                 prev_est, prev_paid = est, paid
             last = years[-1] if years else None
