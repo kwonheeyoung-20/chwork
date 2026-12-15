@@ -1714,6 +1714,38 @@ let currentHistoryEmployeeName = null;
 let currentAdjustEmployeeId = null;
 let currentAdjustEmployeeName = null;
 
+/* 이력/보정 화면: 개인 발생액 연도별 기록 (입사연도분 포함 내역까지) */
+async function loadAccrualDetail(employeeId) {
+  const tb = $('accrualDetailTbody');
+  tb.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:12px;">불러오는 중…</td></tr>`;
+  try {
+    const asOf = ($('pensionAsOf') && $('pensionAsOf').value) || '';
+    const res = await fetch(`${apiBase()}/api/hr_pension?employee_id=${employeeId}&type=accrual${asOf ? `&as_of=${asOf}` : ''}`, { headers: { 'X-HR-Password': hrPassword() } });
+    const data = await res.json();
+    if (!res.ok) { tb.innerHTML = `<tr><td colspan="6" style="color:var(--red); padding:12px;">${esc(data.detail || data.error || '불러오기 실패')}</td></tr>`; return; }
+    const emp = (data.employees || [])[0];
+    if (!emp || !emp.years.length) { tb.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:12px;">기록이 없습니다.</td></tr>`; return; }
+    tb.innerHTML = emp.years.map(y => {
+      let note = '';
+      if (y.vest_note) {
+        note = esc(y.vest_note);
+        if (y.entry_part != null) note += `<br>= 입사연도분 ${fmt(y.entry_part)} + ${y.year}년분 ${fmt(y.own_part)}`;
+      } else if (y.end_date === data.as_of && !String(y.end_date).endsWith('-12-31')) {
+        note = `${y.end_date.slice(5)}까지`;
+      }
+      return `<tr${y.vest_note ? ' style="background:#fff3d6;"' : ''}>
+        <td style="white-space:nowrap;">${y.year}년</td>
+        <td class="num">${fmt(y.begin_cumulative)}</td>
+        <td class="num">${fmt(y.accrual)}</td>
+        <td class="num">${fmt(y.end_cumulative)}</td>
+        <td class="num">${fmt(y.cum_paid)}</td>
+        <td style="font-size:11px; color:var(--text-secondary);">${note}</td></tr>`;
+    }).join('');
+  } catch (e) {
+    tb.innerHTML = `<tr><td colspan="6" style="color:var(--red); padding:12px;">불러오기 실패</td></tr>`;
+  }
+}
+
 async function openHistoryModal(employeeId, name) {
   currentHistoryEmployeeId = employeeId;
   currentHistoryEmployeeName = name;
@@ -1726,6 +1758,7 @@ async function openHistoryModal(employeeId, name) {
   $('adj_note').value = '';
   $('adjustMsg').textContent = '';
   $('historyModal').style.display = 'flex';
+  loadAccrualDetail(employeeId);
   try {
     const res = await fetch(`${apiBase()}/api/hr_pension?employee_id=${employeeId}`, {
       headers: { 'X-HR-Password': hrPassword() },
