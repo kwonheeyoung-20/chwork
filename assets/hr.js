@@ -4036,36 +4036,39 @@ function pensionHistMatrixHtml(list, forPrint, part) {
   const showAcc = part !== 'paid', showPaid = part !== 'acc';
   const asOf = pensionHistCache.as_of, asOfY = Number(asOf.slice(0, 4));
   const M = pensionHistMatrixModel(list), { years, rows, groups, showPrior } = M;
-  const yl = y => y === asOfY && !asOf.endsWith('-12-31') ? `${y}<br><span style="font-weight:400; font-size:10px;">~${asOf.slice(5)}</span>` : `${y}`;
+  const yl = y => y === asOfY && !asOf.endsWith('-12-31') ? `${y}<br><span style="font-weight:400; font-size:0.85em;">~${asOf.slice(5)}</span>` : `${y}`;
   const cell = v => v ? fmt(v) : `<span class="ph-zero">0</span>`;
+  // 인쇄 2페이지(불입액): 전 직원 불입액이 0인 연도(예: 기록이 시작되기 전 해)는 칸을 빼서 폭을 확보
+  const yrsP = part === 'paid' ? years.filter(y => rows.some(r => r.by[y] && r.by[y].paid_in_year)) : years;
   const nYears = years.length + (showPrior ? 1 : 0);
+  const nYP = yrsP.length + (showPrior ? 1 : 0);
   const blPaid = part === 'all';   // 불입 첫 칸 굵은 경계선은 한 표에 같이 있을 때만
   // 오른쪽 고정 합계 칸: 'acc' = 발생합계 / 'paid' = (참고)발생합계·불입합계·차액 / 'all' = 3칸
-  const totals = part === 'acc' ? ['acc'] : (part === 'paid' ? ['acc', 'paid', 'bal'] : ['acc', 'paid', 'bal']);
+  const totals = part === 'acc' ? ['acc'] : (part === 'paid' ? ['paid', 'bal'] : ['acc', 'paid', 'bal']);
   const rightStyle = i => `right:${(totals.length - 1 - i) * 112}px;`;
-  const totLabel = { acc: '발생합계', paid: '불입합계', bal: '차액<br><span style="font-weight:400; font-size:10px;">(발생−불입)</span>' };
+  const totLabel = { acc: '발생합계', paid: '불입합계', bal: '차액<br><span style="font-weight:400; font-size:0.85em;">(발생−불입)</span>' };
   const head = `<thead>
     <tr class="ph-grp"><th class="ph-stl" rowspan="2">성명</th><th rowspan="2">지사</th><th rowspan="2">입사일</th>
       ${showAcc ? `<th colspan="${nYears}" class="ph-acc-g"><span class="ph-gt">■ 발생금액 — 연도별 퇴직연금 발생액 (원, 해당 연도 증가분 — 자동계산)</span></th>` : ''}
-      ${showPaid ? `<th colspan="${nYears}" class="ph-paid-g${blPaid ? ' ph-bl' : ''}"><span class="ph-gt">□ 불입금액 — 연도별 실제 퇴직연금 불입액 (원)</span></th>` : ''}
+      ${showPaid ? `<th colspan="${nYP}" class="ph-paid-g${blPaid ? ' ph-bl' : ''}"><span class="ph-gt">□ 불입금액 — 연도별 실제 퇴직연금 불입액 (원)</span></th>` : ''}
       ${totals.map((t, i) => `<th class="ph-str ph-t-${t}" style="${rightStyle(i)}" rowspan="2">${totLabel[t]}</th>`).join('')}</tr>
-    <tr class="ph-yr">${showAcc ? (showPrior ? '<th class="ph-acc-h">이전 누적</th>' : '') + years.map(y => `<th class="ph-acc-h">${yl(y)}</th>`).join('') : ''}${showPaid ? (showPrior ? `<th class="ph-paid-h${blPaid ? ' ph-bl' : ''}">이전 누적</th>` : '') + years.map((y, i) => `<th class="ph-paid-h${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${yl(y)}</th>`).join('') : ''}</tr></thead>`;
+    <tr class="ph-yr">${showAcc ? (showPrior ? '<th class="ph-acc-h">이전 누적</th>' : '') + years.map(y => `<th class="ph-acc-h">${yl(y)}</th>`).join('') : ''}${showPaid ? (showPrior ? `<th class="ph-paid-h${blPaid ? ' ph-bl' : ''}">이전 누적</th>` : '') + yrsP.map((y, i) => `<th class="ph-paid-h${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${yl(y)}</th>`).join('') : ''}</tr></thead>`;
   const totVals = (e) => ({ acc: e.total_accrual, paid: e.total_paid, bal: e.balance });
   const rowHtml = (r) => {
     const e = r.e, tv = totVals(e);
     return `<tr><td class="ph-stl">${esc(e.name)}</td><td>${esc(e.branch || '-')}</td><td>${esc(e.hire_date || '-')}</td>
       ${showAcc ? (showPrior ? `<td class="num">${cell(r.priorAcc)}</td>` : '') + years.map(y => r.by[y] && r.by[y].vest_note ? `<td class="num" title="${esc(r.by[y].vest_note)}" style="background:#fff3d6;">${cell(r.by[y].accrual)}<sup>*</sup></td>` : `<td class="num">${r.by[y] ? cell(r.by[y].accrual) : '<span class="ph-zero">-</span>'}</td>`).join('') : ''}
-      ${showPaid ? (showPrior ? `<td class="num ph-paid${blPaid ? ' ph-bl' : ''}">${cell(r.priorPaid)}</td>` : '') + years.map((y, i) => `<td class="num ph-paid${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${r.by[y] ? cell(r.by[y].paid_in_year) : '<span class="ph-zero">-</span>'}</td>`).join('') : ''}
+      ${showPaid ? (showPrior ? `<td class="num ph-paid${blPaid ? ' ph-bl' : ''}">${cell(r.priorPaid)}</td>` : '') + yrsP.map((y, i) => `<td class="num ph-paid${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${r.by[y] ? cell(r.by[y].paid_in_year) : '<span class="ph-zero">-</span>'}</td>`).join('') : ''}
       ${totals.map((t, i) => `<td class="num ph-str${t === 'bal' && e.balance > 0 ? ' negative' : ''}" style="${rightStyle(i)}">${fmt(tv[t])}</td>`).join('')}</tr>`;
   };
   const colSum = (rs, get) => rs.reduce((s, r) => s + (get(r) || 0), 0);
   // 소계 행(지사별)과 합계 행(전체)은 같은 모양 — label 만 다름
   const sumRow = (label, rs, cls) => `<tr class="${cls}"><td class="ph-stl" colspan="3">${esc(label)}</td>
       ${showAcc ? (showPrior ? `<td class="num">${fmt(colSum(rs, r => r.priorAcc))}</td>` : '') + years.map(y => `<td class="num">${fmt(colSum(rs, r => r.by[y] && r.by[y].accrual))}</td>`).join('') : ''}
-      ${showPaid ? (showPrior ? `<td class="num${blPaid ? ' ph-bl' : ''}">${fmt(colSum(rs, r => r.priorPaid))}</td>` : '') + years.map((y, i) => `<td class="num${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${fmt(colSum(rs, r => r.by[y] && r.by[y].paid_in_year))}</td>`).join('') : ''}
+      ${showPaid ? (showPrior ? `<td class="num${blPaid ? ' ph-bl' : ''}">${fmt(colSum(rs, r => r.priorPaid))}</td>` : '') + yrsP.map((y, i) => `<td class="num${blPaid && !showPrior && i === 0 ? ' ph-bl' : ''}">${fmt(colSum(rs, r => r.by[y] && r.by[y].paid_in_year))}</td>`).join('') : ''}
       ${totals.map((t, i) => `<td class="num ph-str" style="${rightStyle(i)}">${fmt(colSum(rs, r => totVals(r.e)[t]))}</td>`).join('')}</tr>`;
   // 입사일 순 한 줄 나열 → 전체 합계 → 지사별 합계 구역 (급여 화면 방식)
-  const nCols = 3 + (showAcc ? nYears : 0) + (showPaid ? nYears : 0) + totals.length;
+  const nCols = 3 + (showAcc ? nYears : 0) + (showPaid ? nYP : 0) + totals.length;
   const body = rows.map(rowHtml).join('')
     + sumRow(`전체 합계 (${rows.length}명)`, rows, 'hr-total-row ph-sub ph-grand')
     + `<tr class="ph-seclabel"><td colspan="${nCols}" class="ph-secl">지사별 합계</td></tr>`
@@ -4170,16 +4173,27 @@ function printPensionHistory() {
     const mk = (id, part, title) => `<div class="ph-page" style="${part === 'paid' ? 'page-break-before:always; break-before:page;' : ''}">
       <div style="font-weight:700; font-size:12px; margin:4px 0 6px;">${title}</div>
       <table class="table mc-framed-table ph-matrix" id="${id}" style="width:100%; font-size:9px;">${pensionHistMatrixHtml(list, true, part)}</table></div>`;
-    $('pension_hist_print_body').innerHTML = mk('pensionHistPrintTable1', 'acc', '[1/2] 연도별 퇴직연금 발생액') + mk('pensionHistPrintTable2', 'paid', '[2/2] 연도별 실제 퇴직연금 불입액 (발생합계·차액 포함)');
+    $('pension_hist_print_body').innerHTML = mk('pensionHistPrintTable1', 'acc', '[1/2] 연도별 퇴직연금 발생액') + mk('pensionHistPrintTable2', 'paid', '[2/2] 연도별 실제 퇴직연금 불입액 (차액 = 발생합계 − 불입합계)');
     // 출력 방향 선택: 세로(여백 10mm → 인쇄 가능 폭 약 718px) / 가로(약 1040px). 각 페이지를 폭에 맞게 축소
     const dir = ($('pensionHistPrintDir') && $('pensionHistPrintDir').value) === 'landscape' ? 'landscape' : 'portrait';
     const AVAIL = dir === 'landscape' ? 1040 : 700;
     const area = $('pensionHistoryPrintArea');
     area.style.display = 'block'; area.style.width = AVAIL + 'px';
+    // 폭·높이 모두 한 장에 들어가도록 글자·여백을 비례 축소 (인원이 적으면 가로도 2페이지).
+    // 화면 상태가 아니라 '인쇄 상태'의 크기를 재기 위해, 인쇄용 CSS 규칙을 잠깐 화면에도 적용해 측정한다.
+    const AVAIL_H = dir === 'landscape' ? 560 : 900;   // 제목·기준일자 줄을 뺀 한 페이지 표 높이(px)
+    const mst = document.createElement('style');
+    let css = _printBaseCss('pensionHistoryPrintArea', 9);
+    try { [...document.styleSheets].forEach(ss => { let rl; try { rl = ss.cssRules; } catch (e) { return; }
+      [...rl].forEach(r => { if (r.type === 4 && /print/.test(r.conditionText || (r.media && r.media.mediaText) || '')) css += [...r.cssRules].map(x => x.cssText).join('\n'); }); }); } catch (e) {}
+    mst.textContent = css; document.head.appendChild(mst);
     ['pensionHistPrintTable1', 'pensionHistPrintTable2'].forEach(id => {
-      const t = $(id), need = t.scrollWidth;
-      if (need > AVAIL) t.style.zoom = String(Math.max(0.4, AVAIL / need));
+      const t = $(id); t.style.removeProperty('--phz');
+      const needW = t.scrollWidth, needH = t.offsetHeight;
+      const z = Math.min(1, AVAIL / needW, AVAIL_H / needH) * 0.97;
+      t.style.setProperty('--phz', String(Math.max(0.35, z)));
     });
+    document.head.removeChild(mst);
     area.style.width = '';
     area.style.display = 'none';
     _printPensionArea('pensionHistoryPrintArea', 'pensionHistLandscapeStyle', 9, dir);
@@ -4193,6 +4207,11 @@ function printPensionHistory() {
   _printPensionArea('pensionHistoryPrintArea', 'pensionHistLandscapeStyle', 9);
 }
 
+function _printBaseCss(areaId, fontPx) {
+  return `#${areaId} table { font-size: ${fontPx}px; border-collapse: collapse; width: 100%; }
+      #${areaId} th, #${areaId} td { padding: 3px 5px; line-height: 1.3; }`;
+}
+
 /* 공통: 가로 인쇄용 임시 스타일을 붙이고 인쇄한 뒤 원상복구 */
 function _printPensionArea(areaId, styleId, fontPx, orientation) {
   const area = $(areaId);
@@ -4201,10 +4220,7 @@ function _printPensionArea(areaId, styleId, fontPx, orientation) {
   st.id = styleId;
   st.textContent = `
     @page { size: ${orientation === 'portrait' ? 'portrait' : 'landscape'}; margin: 10mm; }
-    @media print {
-      #${areaId} table { font-size: ${fontPx}px; border-collapse: collapse; width: 100%; }
-      #${areaId} th, #${areaId} td { padding: 3px 5px; line-height: 1.3; }
-    }`;
+    @media print { ${_printBaseCss(areaId, fontPx)} }`;
   document.head.appendChild(st);
   window.print();
   document.head.removeChild(st);
