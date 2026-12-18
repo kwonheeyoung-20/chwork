@@ -9,7 +9,7 @@
 <script>document.documentElement.setAttribute("data-theme", localStorage.getItem("chwork_theme") || "light");</script>
 <script>document.documentElement.setAttribute("data-font", localStorage.getItem("chwork_font") || "default");</script>
   <link rel="stylesheet" href="assets/styles.css">
-  <link rel="stylesheet" href="assets/hr.css?v=20261215n">
+  <link rel="stylesheet" href="assets/hr.css?v=20261218b">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#c82828">
   <link rel="icon" href="icons/icon-192.png">
@@ -455,6 +455,7 @@
               <span style="width:1px; align-self:stretch; background:var(--border-strong); margin:0 2px;"></span>
               <span style="font-size:10px; color:var(--text-muted); font-weight:600; white-space:nowrap;">🖨 출력</span>
               <button class="secondary" onclick="printPensionDraft()" title="아직 저장하지 않은 입력 금액까지 포함해, 기준일자 기준 누계액으로 마감 전 점검용 보고서를 인쇄합니다">마감 전 입력 점검 보고서 인쇄</button>
+              <button class="secondary" onclick="downloadPensionDraftExcel()" title="화면에 입력한 '이번 불입액'이 있는 직원의 이름과 불입금액만 엑셀로 받습니다(이체용)">불입 이체용 엑셀</button>
             </div>
             <p style="font-size:11px; color:var(--text-muted); margin:-4px 0 0;">
               이 기준일자로 각 직원의 미지급잔액을 계산해요(실제 지급일과는 별개). 아래 "일괄 저장"은 별도로 지정하는 정산지급일로 저장됩니다.
@@ -2283,7 +2284,7 @@
 </div>
 
 <script src="assets/theme.js"></script>
-<script src="assets/hr.js?v=20261215n"></script>
+<script src="assets/hr.js?v=20261218b"></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
