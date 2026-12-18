@@ -4276,6 +4276,34 @@ async function printPensionDraft() {
   }
 }
 
+/* ── 불입 이체용 엑셀 다운로드: 이름 + 이번 불입액(화면에 입력한 금액)만, 금액이 있는 직원만 ── */
+function downloadPensionDraftExcel() {
+  if (typeof XLSX === 'undefined') { alert('엑셀 라이브러리를 불러오지 못했습니다. 새로고침 후 다시 시도해주세요.'); return; }
+  const rows = [];
+  document.querySelectorAll('#pensionTbody tr[data-emp-id]').forEach(tr => {
+    const amt = Math.round(Number((tr.querySelector('.bulk-amount') || {}).value) || 0);
+    if (amt > 0) rows.push({ id: tr.dataset.empId, name: (tr.children[0] ? tr.children[0].textContent : '').trim(), amount: amt });
+  });
+  if (!rows.length) { alert('입력된 불입금액이 없습니다. "이번 불입액"을 입력하거나 "일괄 채우기"를 먼저 해주세요.'); return; }
+  // 입력 화면이 이미 입사일 순으로 정렬되어 있으므로 화면 순서 그대로 사용
+
+  const ws = {};
+  ws['A1'] = { t: 's', v: '이름' }; ws['B1'] = { t: 's', v: '불입금액' };
+  rows.forEach((r, i) => {
+    ws['A' + (i + 2)] = { t: 's', v: r.name };
+    ws['B' + (i + 2)] = { t: 'n', v: r.amount, z: '#,##0' };
+  });
+  const last = rows.length + 1, tot = last + 1;
+  ws['A' + tot] = { t: 's', v: `합계 (${rows.length}명)` };
+  ws['B' + tot] = { t: 'n', f: `SUM(B2:B${last})`, v: rows.reduce((s, r) => s + r.amount, 0), z: '#,##0' };
+  ws['!ref'] = `A1:B${tot}`;
+  ws['!cols'] = [{ wch: 14 }, { wch: 16 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '불입이체');
+  const payDate = $('pensionSettlePayDate').value || $('pensionAsOf').value || new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+  XLSX.writeFile(wb, `퇴직연금_불입이체_${payDate}.xlsx`);
+}
+
 /* ── 퇴직연금(DC) 현황 대장 출력 ── */
 function printPensionRegister() {
   if (!pensionStatusListCache || pensionStatusListCache.length === 0) {
