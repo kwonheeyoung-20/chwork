@@ -451,7 +451,79 @@ function renderYearEndReminder() {
     <div class="sch-banner warn">
       <h3>🔔 ${isBefore ? '연말' : '연초'} 체크리스트 — ${targetYear}년 준비</h3>
       <div class="sch-banner-row"><span>① 업무 일정관리·개인 일정관리 달력에 ${targetYear}년 공휴일이 반영되어 있는지 확인해주세요</span></div>
-      <div class="sch-banner-row"><span>② ${targetYear}년 최저임금이 급여기준표/요율에 반영되어 있는지 확인해주세요</span></div>
+      <div class="sch-banner-row" id="minWageRow"><span>② ${targetYear}년 최저임금을 확인하는 중…</span></div>
     </div>
   `;
+  loadMinWageRow(targetYear);
+}
+
+const MW_MONTH_HOURS = 209;   // 주 40시간 기준 월 환산 시간(주휴 포함)
+function mwFmt(n) { return Number(n).toLocaleString('ko-KR'); }
+
+async function loadMinWageRow(targetYear) {
+  const row = $('minWageRow');
+  if (!row) return;
+  try {
+    const res = await fetch(`${apiBase()}/api/hr_payroll?min_wage=1`, { headers: authHeaders() });
+    if (handle401(res)) return;
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || data.detail || `상태코드 ${res.status}`);
+    const cur = (data.min_wage || []).find(r => Number(r.year) === targetYear);
+    const prev = (data.min_wage || []).find(r => Number(r.year) === targetYear - 1);
+    if (cur) {
+      row.innerHTML = `<span>② ✅ ${targetYear}년 최저임금 <b>${mwFmt(cur.hourly_wage)}원</b> (월 환산 ${mwFmt(cur.hourly_wage * MW_MONTH_HOURS)}원) 등록됨</span>
+        <button class="secondary" style="font-size:11px; padding:3px 8px;" onclick="openMinWageForm(${targetYear}, ${cur.hourly_wage}, ${prev ? prev.hourly_wage : 'null'})">수정</button>`;
+    } else {
+      row.innerHTML = `<span>② ${targetYear}년 최저임금이 <b>아직 등록되지 않았습니다</b>${prev ? ` (${targetYear - 1}년 ${mwFmt(prev.hourly_wage)}원)` : ''}</span>
+        <button class="primary" style="font-size:11px; padding:3px 8px;" onclick="openMinWageForm(${targetYear}, null, ${prev ? prev.hourly_wage : 'null'})">최저임금 등록</button>`;
+    }
+  } catch (e) {
+    row.innerHTML = `<span>② ${targetYear}년 최저임금이 급여기준표/요율에 반영되어 있는지 확인해주세요 <span style="color:var(--text-muted)">(조회 실패: ${esc(e.message || '')})</span></span>`;
+  }
+}
+
+function openMinWageForm(year, curWage, prevWage) {
+  const row = $('minWageRow');
+  row.style.flexWrap = 'wrap';
+  row.innerHTML = `
+    <span>② ${year}년 최저임금(시간급)</span>
+    <span style="display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap;">
+      <input id="mwInput" type="number" min="5000" max="50000" step="10" value="${curWage || ''}" placeholder="예: 10700" style="width:110px; padding:4px 6px; text-align:right;" oninput="mwPreview(${prevWage})"> 원
+      <span id="mwPreview" style="font-size:12px; color:var(--text-muted);"></span>
+      <button class="primary" style="font-size:11px; padding:3px 8px;" onclick="saveMinWage(${year}, ${curWage || 'null'})">저장</button>
+      <button class="secondary" style="font-size:11px; padding:3px 8px;" onclick="loadMinWageRow(${year})">취소</button>
+    </span>`;
+  mwPreview(prevWage);
+  $('mwInput').focus();
+}
+
+function mwPreview(prevWage) {
+  const v = Number($('mwInput').value);
+  const el = $('mwPreview');
+  if (!v) { el.textContent = ''; return; }
+  let t = `월 환산 ${mwFmt(v * MW_MONTH_HOURS)}원 (주 40시간·${MW_MONTH_HOURS}시간)`;
+  if (prevWage) t += ` · 전년 대비 ${v >= prevWage ? '+' : ''}${mwFmt(v - prevWage)}원 (${((v / prevWage - 1) * 100).toFixed(1)}%)`;
+  el.textContent = t;
+}
+
+async function saveMinWage(year, curWage) {
+  const v = Math.round(Number($('mwInput').value));
+  if (!v) { alert('시간급을 입력해주세요.'); return; }
+  if (v < 5000 || v > 50000) { alert('시간급이 범위(5,000~50,000원)를 벗어났습니다. 입력값을 확인해주세요.'); return; }
+  const msg = curWage
+    ? `${year}년 최저임금을 ${mwFmt(curWage)}원 → ${mwFmt(v)}원으로 수정합니다.\n계속하시겠습니까?`
+    : `${year}년 최저임금을 시간급 ${mwFmt(v)}원(월 환산 ${mwFmt(v * MW_MONTH_HOURS)}원)으로 등록합니다.\n등록하면 ${year}년 급여부터 최저임금 미달 직원은 자동 상향 보정 대상이 됩니다.\n계속하시겠습니까?`;
+  if (!confirm(msg)) return;
+  try {
+    const res = await fetch(`${apiBase()}/api/hr_payroll`, {
+      method: 'POST', headers: authHeaders(true),
+      body: JSON.stringify({ type: 'min_wage_save', year, hourly_wage: v }),
+    });
+    if (handle401(res)) return;
+    const data = await res.json();
+    if (!res.ok) { alert('저장 실패: ' + (data.error || data.detail || `상태코드 ${res.status}`)); return; }
+    loadMinWageRow(year);
+  } catch (e) {
+    alert('저장 중 오류가 발생했습니다: ' + (e.message || ''));
+  }
 }
