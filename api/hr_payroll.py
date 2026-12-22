@@ -4,6 +4,8 @@
 GET  ?year_month=2026-07-01           -> 그 달 급여명세 미리보기(전 직원, 저장 안 함)
 GET  ?year_month=...&save_list=1      -> 저장된(생성된) 월별 급여명세 조회
 POST                                    -> 그 달 급여명세 생성/저장 (전 직원 일괄)
+GET  ?min_wage=1                      -> 연도별 최저임금(시간급) 목록 (minimum_wage_history)
+POST {"type":"min_wage_save","year":2027,"hourly_wage":10700} -> 해당 연도 최저임금 등록/수정
 
 모든 요청에 X-HR-Password 헤더 필요.
 (외부 모듈을 import하지 않는 독립형 파일)
@@ -316,6 +318,11 @@ class handler(BaseHTTPRequestHandler):
                 return self._send(401, {"error": "unauthorized"})
             qs = parse_qs(urlparse(self.path).query)
             year_month = qs.get("year_month", [None])[0]
+
+            # 연도별 최저임금 조회 (대시보드 연말 체크리스트에서 사용)
+            if qs.get("min_wage", ["0"])[0] == "1":
+                rows = rest_request("GET", "minimum_wage_history?select=year,hourly_wage&order=year.desc&limit=20") or []
+                return self._send(200, {"min_wage": rows})
 
             if qs.get("locks", ["0"])[0] == "1":
                 locks = rest_request("GET", "period_locks?module=eq.payroll&select=*&order=period_key.desc")
@@ -649,6 +656,29 @@ class handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length) if length else b"{}"
             payload = json.loads(raw or b"{}")
+
+            # 최저임금 등록/수정: {"type": "min_wage_save", "year": 2027, "hourly_wage": 10700}
+            # 지난 연도 값은 이미 계산된 급여와 어긋나므로 수정할 수 없고, 올해 이후 연도만 등록/수정 가능.
+            if isinstance(payload, dict) and payload.get("type") == "min_wage_save":
+                try:
+                    year = int(payload.get("year"))
+                    wage = int(payload.get("hourly_wage"))
+                except (TypeError, ValueError):
+                    return self._send(400, {"error": "year와 hourly_wage는 숫자여야 합니다"})
+                kst_year = (datetime.datetime.utcnow() + datetime.timedelta(hours=9)).year
+                if year < kst_year:
+                    return self._send(423, {"error": f"{year}년은 이미 지난 연도라 최저임금을 수정할 수 없습니다."})
+                if year > kst_year + 1:
+                    return self._send(400, {"error": "내년 이후 연도는 등록할 수 없습니다."})
+                if wage < 5000 or wage > 50000:
+                    return self._send(400, {"error": "시간급이 범위(5,000~50,000원)를 벗어났습니다. 입력값을 확인해주세요."})
+                exist = rest_request("GET", f"minimum_wage_history?year=eq.{year}&select=year,hourly_wage") or []
+                if exist:
+                    rest_request("PATCH", f"minimum_wage_history?year=eq.{year}", body={"hourly_wage": wage})
+                else:
+                    rest_request("POST", "minimum_wage_history", body={"year": year, "hourly_wage": wage})
+                return self._send(200, {"ok": True, "year": year, "hourly_wage": wage,
+                                        "previous": exist[0]["hourly_wage"] if exist else None})
 
             # 연봉인상보고서 초안 저장: {"type": "salary_increase_save", "year": 2027, "items": [{employee_id, decided_salary, applied_month, note}, ...]}
             if isinstance(payload, dict) and payload.get("type") == "salary_increase_save":
