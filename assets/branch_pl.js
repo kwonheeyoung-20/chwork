@@ -258,6 +258,7 @@
     <div id="bpWarn"></div>
     <div style="overflow:auto"><table class="bp" id="bpTable"></table></div>
     <p class="bp-note" id="bpNotes"></p>
+    <details id="bpRoster"><summary>인원 명단 (월별로 누가 포함됐는지)</summary><div id="bpRosterBody"></div></details>
     <details id="bpCommon"><summary>공통 상세 (특판·수출·관리부·기술 등)</summary><div id="bpCommonBody"></div></details>
     <details id="bpUp"><summary>자료 올리기 (매월)</summary>
       <div class="bp-grid">
@@ -294,7 +295,9 @@
     }
     if (!months.some(m => D.sales[m])) note.push('이 기간의 매출 자료가 없습니다.');
     months.forEach(m => {
-      for (const b in (D.payroll[m] || {})) { const p = D.payroll[m][b], r = get(b); r.pay += p.gross || 0; r.ins += p.ins || 0; r.retire += p.retire || 0; const n = p.n_set != null ? p.n_set : (p.n || 0); r.nSum += n; r.nCnt += 1; if (S.mode === 'm' && p.n_set != null) r.nSet = p.n_set; }
+      // 인원 평균의 분모: 급여 자료가 있는 달이면 그 구분에 사람이 없던 달도 0명으로 센다
+      if (D.payroll[m]) Object.keys(R).forEach(b => { get(b).nCnt += 1; });
+      for (const b in (D.payroll[m] || {})) { const p = D.payroll[m][b], r = get(b); r.pay += p.gross || 0; r.ins += p.ins || 0; r.retire += p.retire || 0; const n = p.n_set != null ? p.n_set : (p.n || 0); r.nSum += n; if (S.mode === 'm' && p.n_set != null) r.nSet = p.n_set; }
       for (const b in (D.rent[m] || {})) get(b).rent += D.rent[m][b];
       for (const b in (D.card[m] || {})) get(b).card += D.card[m][b];
     });
@@ -349,16 +352,16 @@
     h += row('달성률', k => (k === '공통' || k === '미매핑') ? null : rate(get(k, 'sales'), get(k, 'plan')), { pct: true, mut: true });
     h += row('매출이익금', k => get(k, 'profit'), { cls: 'tot' });
     h += row('매출이익률', k => rate(get(k, 'profit'), get(k, 'sales')), { pct: true, mut: true });
-    h += sec('직접비용');
+    h += sec('판관비');
     h += row('급여(상여·수당 포함)', k => get(k, 'pay'));
     h += row('4대보험(회사부담)', k => get(k, 'ins'));
     h += row('퇴직급여(추정)', k => get(k, 'retire'));
     h += row('차량비용', k => get(k, 'veh'));
     h += row('임차료', k => get(k, 'rent'));
     h += row('카드수수료', k => get(k, 'card'));
-    h += row('직접비용 합계', k => cost(k), { cls: 'tot' });
+    h += row('판관비 합계', k => cost(k), { cls: 'tot' });
     h += sec('손익');
-    h += row('지사 손익 (매출이익금 − 직접비용)', k => get(k, 'profit') - cost(k), { cls: 'tot' });
+    h += row('지사 손익 (매출이익금 − 판관비)', k => get(k, 'profit') - cost(k), { cls: 'tot' });
     h += row('손익률 (매출 대비)', k => rate(get(k, 'profit') - cost(k), get(k, 'sales')), { pct: true, mut: true });
     h += sec('1인당');
     const noCommon = k => k === '공통' || k === '미매핑' || k === '__all';
@@ -375,7 +378,7 @@
     q('#bpNotes').innerHTML = c.note.map(esc).join('<br>');
     tbl.querySelectorAll('td[data-hc]').forEach(td => td.addEventListener('click', () => editHeadcount(td.dataset.hc)));
     q('#bpXlsx').onclick = () => exportXlsx(tbl);
-    renderCommon();
+    renderCommon(); renderRoster();
   }
 
   function renderCommon() {
@@ -391,6 +394,18 @@
     const vd = {}; (D.vehicle || []).forEach(v => { if (v.bucket !== '공통') return; const ok = S.mode === 'm' ? (v.from === ym && v.to === ym) : v.to <= ym; if (ok) vd[v.dept || '(부서 없음)'] = (vd[v.dept || '(부서 없음)'] || 0) + v.total; });
     Object.keys(vd).forEach(k => rows.push(`<tr><td>차량 · ${esc(k)}</td><td>${fm(vd[k])}</td><td></td></tr>`));
     box.innerHTML = rows.length ? `<table class="bp"><thead><tr><th>항목</th><th>금액 / 매출</th><th>매출이익금</th></tr></thead><tbody>${rows.join('')}</tbody></table>` : '<p class="bp-note">공통으로 분류된 항목이 없습니다.</p>';
+  }
+
+  function renderRoster() {
+    const D = S.data, ym = S.ym; if (!D) return;
+    const months = (S.mode === 'm' ? [ym] : monthsUpTo(ym)).filter(m => D.roster && D.roster[m]);
+    const bs = COLS.concat(['공통', '미매핑']);
+    if (!months.length) { q('#bpRosterBody').innerHTML = '<p class="bp-note">급여 자료가 없습니다.</p>'; return; }
+    q('#bpRosterBody').innerHTML = `<p class="bp-note">그 달 급여 지급총액이 0보다 큰 직원만 인원에 들어갑니다. 입사·퇴사한 달도 급여가 지급됐으면 1명으로 셉니다.</p>
+      <table class="bp"><thead><tr><th>월</th>${bs.map(b => `<th>${b}</th>`).join('')}</tr></thead><tbody>${months.map(m => `<tr><td>${m}</td>${bs.map(b => {
+        const L = (D.roster[m] || {})[b] || [];
+        return `<td style="white-space:normal;text-align:left;vertical-align:top"><b>${L.length}명</b><br><span class="bp-note">${esc(L.join(', '))}</span></td>`;
+      }).join('')}</tr>`).join('')}</tbody></table>`;
   }
 
   async function editHeadcount(bucket) {
@@ -458,7 +473,7 @@
     const s = S.data.settings; const box = q('#bpSetBody');
     box.innerHTML = `<div class="bp-grid">
       <div class="bp-card"><h3>공통으로 보는 부서(직위)</h3><p>부서·직위에 이 글자가 들어 있으면 공통입니다. 쉼표나 줄바꿈으로 구분. 차량 부서에도 같이 적용됩니다.</p><textarea id="bsCommon">${esc(list(s.common_depts).join('\n'))}</textarea>
-        <h3 style="margin-top:10px">본사로 보는 부서</h3><p>지사가 본사(또는 비어 있음)일 때 적용됩니다.</p><textarea id="bsHq">${esc(list(s.hq_depts).join('\n'))}</textarea></div>
+        <h3 style="margin-top:10px">본사로 보는 부서</h3><p>본사 소속 중 부서에 이 글자가 있는 직원만 본사이고, 나머지는 공통입니다.</p><textarea id="bsHq">${esc(list(s.hq_keep_depts || ['영업', '자재']).join('\n'))}</textarea></div>
       <div class="bp-card"><h3>지사 이름 → 구분</h3><p>한 줄에 하나, 이름=구분. 수금 파일 고객명 끝 [지사], 직원 지사, 차량명 끝 -지사에 쓰입니다.</p><textarea id="bsTag">${esc(kv(s.tag_map))}</textarea>
         <h3 style="margin-top:10px">지사 표기가 없는 수금 건: 담당자 → 구분</h3><textarea id="bsMgr">${esc(kv(s.mgr_map))}</textarea></div>
       <div class="bp-card"><h3>카드사별 수수료율(%)</h3><textarea id="bsRate">${esc(kv(s.card_rates))}</textarea>
@@ -469,15 +484,16 @@
         <label>산재보험(%) <input type="number" step="0.01" id="bsInd" value="${s.rate_ind}"></label><br><br>
         <label>퇴직급여 = (지급총액 − 상여) ÷ <input type="number" step="1" id="bsDiv" value="${s.retire_div}" style="width:70px"></label><br><br>
         <label>카드사를 모를 때 수수료율(%) <input type="number" step="0.01" id="bsUnk" value="${s.unknown_card_rate}"></label>
-        <p class="bp-note">직원 직접 지정: ${esc(kv(s.emp_override) || '없음')}</p></div></div>
+        </div>
+      <div class="bp-card"><h3>직원 직접 지정</h3><p>한 줄에 한 명, 이름=구분(본사·강서·강북·영남·공통). 여기에 적은 직원은 그룹웨어 부서·지사와 상관없이 이 구분으로 계산되고, 이미 저장된 달에도 적용됩니다. 줄을 지우면 자동 분류로 돌아갑니다.</p><textarea id="bsOv">${esc(kv(s.emp_override))}</textarea></div></div>
       <button class="bp-btn pri" id="bsSave">설정 저장</button>`;
     q('#bsSave').onclick = async () => {
       const ns = JSON.parse(JSON.stringify(s));
-      ns.common_depts = list(q('#bsCommon').value); ns.hq_depts = list(q('#bsHq').value);
+      ns.common_depts = list(q('#bsCommon').value); ns.hq_keep_depts = list(q('#bsHq').value);
       ns.tag_map = parseKv(q('#bsTag').value); ns.mgr_map = parseKv(q('#bsMgr').value);
       ns.card_rates = parseKv(q('#bsRate').value, true); ns.bank_map = parseKv(q('#bsBank').value); ns.merchant_map = parseKv(q('#bsMer').value);
       ns.rate_emp = parseFloat(q('#bsEmp').value) || 0; ns.rate_ind = parseFloat(q('#bsInd').value) || 0;
-      ns.retire_div = parseFloat(q('#bsDiv').value) || 12; ns.unknown_card_rate = parseFloat(q('#bsUnk').value) || 0;
+      ns.emp_override = parseKv(q('#bsOv').value); ns.retire_div = parseFloat(q('#bsDiv').value) || 12; ns.unknown_card_rate = parseFloat(q('#bsUnk').value) || 0;
       try { await apiPost({ action: 'bp_settings_save', settings: ns }); msg('설정을 저장했습니다.'); await load(); } catch (e) { msg(e.message, true); }
     };
   }
