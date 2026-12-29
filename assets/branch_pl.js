@@ -256,7 +256,8 @@
       <span class="bp-seg" id="bpUnit"><button data-u="1000" class="on">천원</button><button data-u="1">원</button></span>
       <button class="bp-btn" id="bpReload">새로고침</button>
       <button class="bp-btn" id="bpXlsx">엑셀로 저장</button>
-      <button class="bp-btn pri" id="bpReport">보고서(한 장) 열기</button>
+      <button class="bp-btn pri" id="bpReport">보고서(한 장)</button>
+      <button class="bp-btn pri" id="bpReport2">보고서 · 공통 제외</button>
     </div>
     <div id="bpMsg"></div>
     <div id="bpWarn"></div>
@@ -433,7 +434,7 @@
     tbl.querySelectorAll('td[data-hc]').forEach(td => td.addEventListener('click', () => editHeadcount(td.dataset.hc)));
     tbl.querySelectorAll('td.bpnote').forEach(td => td.addEventListener('blur', () => saveNote(td)));
     q('#bpXlsx').onclick = () => exportXlsx(tbl);
-    q('#bpReport').onclick = () => printReport();
+    q('#bpReport').onclick = () => printReport(false); q('#bpReport2').onclick = () => printReport(true);
     renderCommon(); renderRoster();
   }
 
@@ -452,33 +453,70 @@
   }
 
   /* 한 장짜리 보고서 (A4 가로) — 새 창에서 인쇄/PDF 저장 */
-  function printReport() {
+  function printReport(noCommon) {
     const m = model(); if (!m) return;
-    const { cols, rows } = m;
+    const drop = noCommon ? ['공통', '미매핑', '__all'] : [];
+    const keep = m.cols.map((k, i) => i).filter(i => !drop.includes(m.cols[i]));
+    const cols = keep.map(i => m.cols[i]);
+    const rows = m.rows.map(r => r.sec ? r : Object.assign({}, r, { vals: keep.map(i => r.vals[i]) }));
+    const all = cols.length - 1, lastKey = cols[all], unmappedDropped = noCommon && m.cols.includes('미매핑');
+    const unitTxt = S.unit === 1000 ? '천원' : '원';
     const title = S.mode === 'm' ? `${S.ym.slice(0, 4)}년 ${+S.ym.slice(5)}월` : `${S.ym.slice(0, 4)}년 1월 ~ ${+S.ym.slice(5)}월 누적`;
+    const scope = noCommon ? '지사 합계(공통 제외)' : '전체';
+    const rv = key => { const r = rows.find(x => x.key === key); return r ? r.vals[all] : null; };
+    const kpi = [
+      ['매출실적', fm(rv('sales')), `계획 대비 ${fp(rv('ach'))}`],
+      ['매출이익금', fm(rv('profit')), `이익률 ${fp(rv('pm'))}`],
+      ['판관비 합계', fm(rv('cost')), `매출 대비 ${fp(rv('sales') ? rv('cost') / rv('sales') * 100 : null)}`],
+      [noCommon ? '지사 손익 (공통 제외)' : '지사 손익', fm(rv('net')), `손익률 ${fp(rv('netp'))}`],
+    ];
+    const kpiHtml = kpi.map((k, i) => `<div class="kpi ${i === 3 ? 'hi' : ''}"><div class="kl">${k[0]}</div><div class="kv">${k[1]}<span>${unitTxt}</span></div><div class="ks">${k[2]}</div></div>`).join('');
     const body = rows.map(r => {
-      if (r.sec) return `<tr class="sec"><td colspan="${cols.length + 2}">${esc(r.sec)}</td></tr>`;
+      if (r.sec) return `<tr class="sec"><td colspan="${cols.length + 2}"><i></i>${esc(r.sec)}</td></tr>`;
       const nt = noteOf(r);
-      return `<tr class="${r.cls || ''}"><td class="l">${esc(r.label)}</td>${cols.map((k, i) => { const v = r.vals[i]; return `<td class="${k === '__sum' ? 'sum' : ''} ${(!r.pct && !r.pct2 && !r.n && v < 0) ? 'neg' : ''} ${r.mut ? 'mut' : ''}">${cellTxt(r, v)}</td>`; }).join('')}<td class="l nt">${esc(nt.t)}</td></tr>`;
+      return `<tr class="${r.cls || ''}"><td class="l">${esc(r.label)}</td>${cols.map((k, i) => { const v = r.vals[i]; return `<td class="${k === '__sum' && !noCommon ? 'sum' : ''} ${k === lastKey ? 'all' : ''} ${(!r.pct && !r.pct2 && !r.n && v < 0) ? 'neg' : ''} ${r.mut ? 'mut' : ''}">${cellTxt(r, v)}</td>`; }).join('')}<td class="l nt">${esc(nt.t)}</td></tr>`;
     }).join('');
     const w = window.open('', '_blank'); if (!w) return msg('팝업이 차단되어 보고서를 열 수 없습니다. 팝업을 허용해 주세요.', true);
     const today = new Date(); const ds = `${today.getFullYear()}.${pad2(today.getMonth() + 1)}.${pad2(today.getDate())}`;
-    w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>지사별 손익 ${esc(title)}</title><style>
-      @page{size:A4 landscape;margin:10mm}
-      *{box-sizing:border-box} body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#111;margin:0;font-size:10.5px}
-      h1{font-size:17px;margin:0 0 2px} .sub{display:flex;justify-content:space-between;color:#444;margin:0 0 6px;font-size:10.5px}
-      table{border-collapse:collapse;width:100%} th,td{border:1px solid #bbb;padding:2.5px 5px;text-align:right;white-space:nowrap}
-      th{background:#eef1f6;font-weight:700} td.l,th.l{text-align:left} td.nt{white-space:normal;font-size:9.5px;color:#333;min-width:120px}
-      tr.sec td{background:#f5f5f5;font-weight:700;text-align:left;color:#444} tr.tot td{font-weight:700;border-top:1.5px solid #666}
-      td.sum,th.sum{background:#eef4ff} td.neg{color:#c62828} td.mut{color:#666}
-      .foot{margin-top:5px;font-size:9.5px;color:#555;line-height:1.5}
-      @media print{.noprint{display:none}}
+    w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>지사별 손익 보고서${noCommon ? '(공통 제외)' : ''} ${esc(title)}</title><style>
+      @page{size:A4 landscape;margin:9mm 10mm}
+      *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      body{font-family:'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif;color:#1b2430;margin:0;font-size:10px}
+      .bar{height:5px;background:linear-gradient(90deg,#1f3a68,#3b6ab8);border-radius:2px;margin-bottom:7px}
+      .head{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:7px}
+      .co{font-size:10px;letter-spacing:.12em;color:#5b6b85;font-weight:700}
+      h1{font-size:21px;margin:1px 0 2px;color:#14284b;letter-spacing:-.01em}
+      .per{font-size:11px;color:#41506a}.per b{color:#14284b}
+      .sign{border-collapse:collapse} .sign th,.sign td{border:1px solid #9aa7bd;text-align:center;width:54px;font-size:9px}
+      .sign th{background:#eef2f8;color:#41506a;height:14px;font-weight:700} .sign td{height:30px}
+      .sign .side{width:18px;background:#1f3a68;color:#fff;font-weight:700;writing-mode:vertical-rl;letter-spacing:.3em}
+      .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:7px}
+      .kpi{border:1px solid #d3dbe8;border-left:4px solid #3b6ab8;border-radius:4px;padding:5px 9px;background:#fafbfe}
+      .kpi.hi{border-left-color:#1f3a68;background:#eef3fb}
+      .kl{font-size:9.5px;color:#5b6b85;font-weight:700}.kv{font-size:17px;font-weight:800;color:#14284b;line-height:1.25}
+      .kv span{font-size:9px;font-weight:600;color:#5b6b85;margin-left:3px}.ks{font-size:9px;color:#41506a}
+      table.t{border-collapse:collapse;width:100%}
+      .t th{background:#1f3a68;color:#fff;font-weight:700;padding:4px 6px;border:1px solid #1f3a68;text-align:right;white-space:nowrap}
+      .t td{padding:2.2px 6px;border-bottom:1px solid #dde3ee;text-align:right;white-space:nowrap}
+      .t td.l,.t th.l{text-align:left}.t td.nt{white-space:normal;font-size:8.8px;color:#41506a;min-width:130px;max-width:210px;line-height:1.3}
+      .t th.sum{background:#2d57a0}.t th.all{background:#14284b}
+      .t td.sum{background:#eef3fb}.t td.all{background:#f3f5f9;font-weight:700}
+      .t tr.sec td{background:#f0f3f9;font-weight:800;color:#1f3a68;text-align:left;padding:2px 6px;border-bottom:1px solid #c5d0e3}
+      .t tr.sec i{display:inline-block;width:3px;height:9px;background:#3b6ab8;margin-right:6px;vertical-align:-1px}
+      .t tr.tot td{font-weight:800;border-top:1.4px solid #5b6b85;border-bottom:1.4px solid #5b6b85}
+      .t td.neg{color:#c0392b}.t td.mut{color:#6a7890}
+      .foot{display:flex;justify-content:space-between;margin-top:6px;font-size:8.8px;color:#5b6b85;line-height:1.5}
+      @media print{.noprint{display:none}} @media screen{body{padding:12px 16px;max-width:1123px}}
     </style></head><body>
-      <div class="noprint" style="margin-bottom:8px"><button onclick="window.print()" style="padding:6px 14px;font-size:13px">인쇄 / PDF 저장</button></div>
-      <h1>지사별 손익 보고서</h1>
-      <div class="sub"><span>${esc(title)} · 단위: ${S.unit === 1000 ? '천원' : '원'} · 매출 VAT 별도</span><span>작성일 ${ds} · ㈜창현 관리부</span></div>
-      <table><thead><tr><th class="l">구분</th>${cols.map(k => `<th class="${k === '__sum' ? 'sum' : ''}">${colName(k)}</th>`).join('')}<th class="l">비고</th></tr></thead><tbody>${body}</tbody></table>
-      <div class="foot">※ 공통 = 관리부·기술·마케팅·수출·특판 등 지사에 배분하지 않는 부서. 1인당 금액은 영업 인원 기준. 퇴직급여는 추정치.${m.note.length ? '<br>※ ' + m.note.map(esc).join(' / ') : ''}</div>
+      <div class="noprint" style="margin-bottom:8px"><button onclick="window.print()" style="padding:6px 14px;font-size:13px;cursor:pointer">인쇄 / PDF 저장</button> <span style="color:#666;font-size:12px">인쇄 창에서 '대상: PDF로 저장', 용지 A4 가로, 배율 100%</span></div>
+      <div class="bar"></div>
+      <div class="head">
+        <div><div class="co">㈜창현 · 관리부</div><h1>지사별 손익 보고서${noCommon ? ' <small style="font-size:13px;color:#5b6b85;font-weight:700">(공통 제외)</small>' : ''}</h1><div class="per"><b>${esc(title)}</b> · 단위 ${unitTxt} · 매출 VAT 별도</div></div>
+        <table class="sign"><tr><td class="side" rowspan="2">결재</td><th>담당</th><th>임원</th><th>사장</th></tr><tr><td></td><td></td><td></td></tr></table>
+      </div>
+      <div class="kpis">${kpiHtml}</div>
+      <table class="t"><thead><tr><th class="l">구분</th>${cols.map(k => `<th class="${k === '__sum' && !noCommon ? 'sum' : ''} ${k === lastKey ? 'all' : ''}">${colName(k)}</th>`).join('')}<th class="l">비고</th></tr></thead><tbody>${body}</tbody></table>
+      <div class="foot"><div>${noCommon ? '※ 공통(관리부·기술·마케팅·수출·특판 등)의 매출·비용은 제외한 지사 기준 손익입니다' + (unmappedDropped ? ' · 미매핑 직원 비용도 제외됨' : '') : '※ 공통 = 관리부·기술·마케팅·수출·특판 등 지사에 배분하지 않는 부서'} · 1인당 금액은 영업 인원 기준 · 퇴직급여는 추정치${m.note.length ? '<br>※ ' + m.note.map(esc).join(' / ') : ''}</div><div style="white-space:nowrap">작성일 ${ds} · 사내용</div></div>
     </body></html>`);
     w.document.close(); w.focus();
   }
