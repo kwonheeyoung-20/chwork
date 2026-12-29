@@ -1278,9 +1278,16 @@ def bpl_tag_bucket(cfg, tag):
     return None
 
 
+def _bpl_ov(cfg, name):
+    """직원 직접 지정값 '강북' 또는 '강북,영업' → (구분, 영업 인원 여부)"""
+    v = str((cfg.get("emp_override") or {}).get(name or "") or "")
+    parts = [x.strip() for x in re.split(r"[,/·\s]+", v) if x.strip()]
+    return (parts[0] if parts else None), ("영업" in parts[1:])
+
+
 def bpl_emp_bucket(cfg, name, dept, position, branch):
     """직원 한 명의 손익 구분. 부서 규칙 → 지사 → 부서명 속 지사 순. 못 정하면 None(미매핑)"""
-    ov = (cfg.get("emp_override") or {}).get(name or "")
+    ov = _bpl_ov(cfg, name)[0]
     if ov:
         return ov
     d, p, b = _bpl_norm(dept), _bpl_norm(position), _bpl_norm(branch)
@@ -1397,8 +1404,8 @@ def action_bp_data(qs):
         gross, bonus = num(r["gross"]), num(r["bonus"])
         ins = num(r["health"]) + num(r["ltc"]) + num(r["pension"]) + gross * rate_x
         retire = max(gross - bonus, 0.0) / div
-        is_sales = gross > 0 and b in BPL_BRANCHES and any(
-            _bpl_norm(k) and _bpl_norm(k) in _bpl_norm(r.get("dept")) for k in cfg.get("sales_depts", []))
+        is_sales = gross > 0 and b in BPL_BRANCHES and (_bpl_ov(cfg, r["name"])[1] or any(
+            _bpl_norm(k) and _bpl_norm(k) in _bpl_norm(r.get("dept")) for k in cfg.get("sales_depts", [])))
         _bpl_add(pay.setdefault(r["ym"], {}), b, gross=gross, bonus=bonus, ins=ins, retire=retire,
                  n=1.0 if gross > 0 else 0.0, ns=1.0 if is_sales else 0.0)
         if is_sales:
