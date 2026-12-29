@@ -366,7 +366,7 @@
     const nsOf = col => col === '__sum' ? COLS.reduce((a, b) => a + avg(c.R[b], 'nsSum', 'nsSet'), 0) : col === '__all' ? bucketsAll.reduce((a, b) => a + avg(c.R[b], 'nsSum', 'nsSet'), 0) : avg(c.R[col], 'nsSum', 'nsSet');
     const nOf = col => col === '__sum' ? COLS.reduce((a, b) => a + avg(c.R[b], 'nSum'), 0) : col === '__all' ? bucketsAll.reduce((a, b) => a + avg(c.R[b], 'nSum'), 0) : avg(c.R[col], 'nSum');
     const rate = (a, b) => b ? a / b * 100 : null;
-    const noPer = k => k === '공통' || k === '미매핑' || k === '__all';
+    const noPer = k => k === '공통' || k === '미매핑';
     const per = (k, f) => { if (noPer(k)) return null; const n = nsOf(k); return n > 0 ? f(k) / n : null; };
     const rows = [];
     const R_ = (key, label, fn, o) => rows.push(Object.assign({ key, label, vals: cols.map(fn) }, o || {}));
@@ -516,7 +516,7 @@
       </div>
       <div class="kpis">${kpiHtml}</div>
       <table class="t"><thead><tr><th class="l">구분</th>${cols.map(k => `<th class="${k === '__sum' && !noCommon ? 'sum' : ''} ${k === lastKey ? 'all' : ''}">${colName(k)}</th>`).join('')}<th class="l">비고</th></tr></thead><tbody>${body}</tbody></table>
-      <div class="foot"><div>${noCommon ? '※ 공통(관리부·기술·마케팅·수출·특판 등)의 매출·비용은 제외한 지사 기준 손익입니다' + (unmappedDropped ? ' · 미매핑 직원 비용도 제외됨' : '') : '※ 공통 = 관리부·기술·마케팅·수출·특판 등 지사에 배분하지 않는 부서'} · 1인당 금액은 영업 인원 기준 · 퇴직급여는 추정치${m.note.length ? '<br>※ ' + m.note.map(esc).join(' / ') : ''}</div><div style="white-space:nowrap">작성일 ${ds} · 사내용</div></div>
+      <div class="foot"><div>${noCommon ? '※ 공통(관리부·기술·마케팅·수출·특판 등)의 매출·비용은 제외한 지사 기준 손익입니다' + (unmappedDropped ? ' · 미매핑 직원 비용도 제외됨' : '') : '※ 공통 = 관리부·기술·마케팅·수출·특판 등 지사에 배분하지 않는 부서'} · 1인당 금액은 영업 인원 기준(전체 열은 공통 포함 금액 ÷ 영업 인원) · 퇴직급여는 추정치${m.note.length ? '<br>※ ' + m.note.map(esc).join(' / ') : ''}</div><div style="white-space:nowrap">작성일 ${ds} · 사내용</div></div>
     </body></html>`);
     w.document.close(); w.focus();
   }
