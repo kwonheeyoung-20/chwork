@@ -1266,7 +1266,12 @@ def bpl_tag_bucket(cfg, tag):
         return None
     if t in cfg["tag_map"]:
         return cfg["tag_map"][t]
-    return t if t in BPL_BRANCHES else None
+    if t in BPL_BRANCHES:
+        return t
+    for k, v in cfg["tag_map"].items():   # '강서지사', '본사(구리)'처럼 이름이 들어 있는 표기
+        if _bpl_norm(k) and _bpl_norm(k) in t:
+            return v
+    return None
 
 
 def bpl_emp_bucket(cfg, name, dept, position, branch):
@@ -1336,6 +1341,18 @@ def _bpl_add(d, key, **kv):
 
 def action_bp_settings(qs):
     return {"ok": True, "settings": bpl_cfg(), "defaults": BPL_DEFAULTS}
+
+
+def action_bp_sales_prev(qs):
+    """매출 올리기 검증용: 대상 월의 전월 저장분(누적 값). ?ym=2026-10"""
+    ym = _bpl_ym(qs.get("ym", [""])[0])
+    y, m = int(ym[:4]), int(ym[5:])
+    if m == 1:
+        return {"ok": True, "prev_ym": None, "lines": []}
+    prev = f"{y}-{m - 1:02d}"
+    rows = rest_request("GET", f"bpl_sales?select=line_label,cum_actual,cum_profit&ym=eq.{prev}&limit=1000") or []
+    return {"ok": True, "prev_ym": prev, "lines": [
+        {"label": r["line_label"], "cum_actual": num(r["cum_actual"]), "cum_profit": num(r["cum_profit"])} for r in rows]}
 
 
 def action_bp_data(qs):
@@ -1414,15 +1431,16 @@ def action_bp_data(qs):
         elif re.search(r"카드.*수수료", sm):
             fee_total[ym] = fee_total.get(ym, 0.0) + amt
     out["rent"] = {ym: {b: v["amt"] for b, v in d.items()} for ym, d in rent.items()}
-    miss = sorted(m for m in set(sales) | set(pay) if m not in rent)
+    core = set(sales) | set(pay)           # 매출·급여 자료가 올라온 달만 경고 대상
+    miss = sorted(m for m in core if m not in rent)
     if miss:
         warn.append("임차료 전표가 없는 달: " + ", ".join(miss) + " (전표를 올리면 자동 반영됩니다)")
     if abs(unk_rent) >= 1:
         warn.append(f"임차료 중 적요에 지사(본사./강서./강북./영남.)가 없는 금액 {round(unk_rent):,}원은 공통으로 넣었습니다.")
 
     # 카드 수금 → 지사별 수수료 비중
-    wts, unk_co, unk_b = {}, 0, 0
-    for r in _fetch_all(f"bpl_card?select=ym,manager,customer,bank,merchant_no,amount&{ymr}&order=receipt_no.asc,line_no.asc"):
+    wts, unk_co, unk_b, unk_ids = {}, 0, 0, []
+    for r in _fetch_all(f"bpl_card?select=receipt_no,ym,manager,customer,bank,merchant_no,amount&{ymr}&order=receipt_no.asc,line_no.asc"):
         m = re.search(r"\[([^\]]+)\]\s*$", r.get("customer") or "")
         b = bpl_tag_bucket(cfg, m.group(1)) if m else None
         b = b or cfg["mgr_map"].get(_bpl_norm(r.get("manager"))) or "미매핑"
@@ -1432,6 +1450,8 @@ def action_bp_data(qs):
         rate = cfg["card_rates"].get(co) if co else None
         if rate is None:
             unk_co += 1
+            if len(unk_ids) < 3:
+                unk_ids.append(f"{r.get('receipt_no')}(금융기관 '{r.get('bank') or '빈칸'}', 가맹점 {r.get('merchant_no') or '-'})")
             rate = num(cfg.get("unknown_card_rate"))
         _bpl_add(wts.setdefault(r["ym"], {}), b, w=num(r["amount"]) * rate / 100.0)
     card, card_meta = {}, {}
@@ -1445,16 +1465,16 @@ def action_bp_data(qs):
             card[ym] = {b: total * v / est for b, v in w.items()}
         else:
             card[ym] = {"공통": total}
-            if total:
+            if total and ym in core:
                 warn.append(f"{ym} 카드수수료 {round(total):,}원은 카드수금 자료가 없어 공통으로 넣었습니다.")
         card_meta[ym] = meta
     out["card"], out["card_meta"] = card, card_meta
     if unk_co:
-        warn.append(f"카드수금 {unk_co}건은 카드사를 알 수 없어 기본 수수료율({cfg['unknown_card_rate']}%)을 적용했습니다.")
+        warn.append(f"카드수금 {unk_co}건은 카드사를 알 수 없어 기본 수수료율({cfg['unknown_card_rate']}%)을 적용했습니다. 예: " + ", ".join(unk_ids))
     if unk_b:
         warn.append(f"카드수금 {unk_b}건은 지사를 알 수 없어 미매핑으로 표시했습니다.")
     for ym, m in card_meta.items():
-        if m["source"] == "estimate":
+        if m["source"] == "estimate" and ym in core:
             warn.append(f"{ym} 카드수수료는 전표가 없어 수금×수수료율로 추정한 값입니다.")
     return out
 
@@ -1904,6 +1924,7 @@ class handler(BaseHTTPRequestHandler):
                 "cashcounter": lambda: action_cash_counter(qs),
                 "fxrate": lambda: action_fxrate(qs),
                 "bp_data": lambda: action_bp_data(qs),
+                "bp_sales_prev": lambda: action_bp_sales_prev(qs),
                 "bp_settings": lambda: action_bp_settings(qs),
             }.get(action)
             if not fn:
