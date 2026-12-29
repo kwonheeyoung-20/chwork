@@ -1243,7 +1243,9 @@ BPL_DEFAULTS = {
     "rate_ind": 0.0,       # 산재보험 % (업종별 요율을 입력)
     "retire_div": 12,      # 퇴직급여 = (지급총액 − 상여) ÷ 12
     "emp_override": {},    # {직원명: 구분}  미매핑 직원을 직접 지정
-    "headcount": {},       # {"2026-10": {"본사": 12}}  인원 직접 지정
+    "headcount": {},       # {"2026-10": {"본사": 2}}  영업 인원 직접 지정
+    "sales_depts": ["영업"],   # 1인당 계산에 쓰는 영업 인원: 부서에 이 글자가 있는 직원
+    "notes": {},           # 비고란 {"m|2026-10": {"rent": "..."}}
 }
 BPL_YM_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -1382,7 +1384,7 @@ def action_bp_data(qs):
     out["sales"], out["sales_lines"] = sales, lines
 
     # 급여 / 4대보험 / 퇴직급여 / 인원
-    pay, pay_dept, unmapped, seen_un, roster = {}, {}, [], set(), {}
+    pay, pay_dept, unmapped, seen_un, roster, roster_sales = {}, {}, [], set(), {}, {}
     div = num(cfg.get("retire_div")) or 12
     rate_x = (num(cfg.get("rate_emp")) + num(cfg.get("rate_ind"))) / 100.0
     for r in _fetch_all(f"bpl_payroll?select=*&{ymr}&order=ym.asc,emp_no.asc"):
@@ -1395,20 +1397,25 @@ def action_bp_data(qs):
         gross, bonus = num(r["gross"]), num(r["bonus"])
         ins = num(r["health"]) + num(r["ltc"]) + num(r["pension"]) + gross * rate_x
         retire = max(gross - bonus, 0.0) / div
+        is_sales = gross > 0 and b in BPL_BRANCHES and any(
+            _bpl_norm(k) and _bpl_norm(k) in _bpl_norm(r.get("dept")) for k in cfg.get("sales_depts", []))
         _bpl_add(pay.setdefault(r["ym"], {}), b, gross=gross, bonus=bonus, ins=ins, retire=retire,
-                 n=1.0 if gross > 0 else 0.0)
+                 n=1.0 if gross > 0 else 0.0, ns=1.0 if is_sales else 0.0)
+        if is_sales:
+            roster_sales.setdefault(r["ym"], {}).setdefault(b, []).append(r["name"])
         if gross > 0:
             roster.setdefault(r["ym"], {}).setdefault(b, []).append(r["name"])
         _bpl_add(pay_dept.setdefault(r["ym"], {}), (r.get("dept") or "(부서 없음)") + "|" + b, gross=gross)
     for ym, ov in (cfg.get("headcount") or {}).items():
         if ym in pay:
             for b, n in (ov or {}).items():
-                pay[ym].setdefault(b, {})["n_set"] = num(n)
+                pay[ym].setdefault(b, {})["ns_set"] = num(n)
     out["payroll"] = pay
     out["payroll_dept"] = {ym: [{"dept": k.split("|")[0], "bucket": k.split("|")[1], "gross": v["gross"]}
                                 for k, v in d.items()] for ym, d in pay_dept.items()}
     out["unmapped"] = unmapped
     out["roster"] = roster
+    out["roster_sales"] = roster_sales
     if unmapped:
         warn.append(f"급여에서 지사를 정하지 못한 직원이 {len(unmapped)}명 있습니다. (미매핑 열에 별도 표시)")
     if num(cfg.get("rate_ind")) == 0:
@@ -1444,9 +1451,9 @@ def action_bp_data(qs):
     core = set(sales) | set(pay)           # 매출·급여 자료가 올라온 달만 경고 대상
     miss = sorted(m for m in core if m not in rent)
     if miss:
-        warn.append("임차료 전표가 없는 달: " + ", ".join(miss) + " (전표를 올리면 자동 반영됩니다)")
+        warn.append("건물임차료 전표가 없는 달: " + ", ".join(miss) + " (전표를 올리면 자동 반영됩니다)")
     if abs(unk_rent) >= 1:
-        warn.append(f"임차료 중 적요에 지사(본사./강서./강북./영남.)가 없는 금액 {round(unk_rent):,}원은 공통으로 넣었습니다.")
+        warn.append(f"건물임차료 중 적요에 지사(본사./강서./강북./영남.)가 없는 금액 {round(unk_rent):,}원은 공통으로 넣었습니다.")
 
     # 카드 수금 → 지사별 수수료 비중
     wts, unk_co, unk_b, unk_ids = {}, 0, 0, []
