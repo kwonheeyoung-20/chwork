@@ -173,6 +173,24 @@
 
   window.BranchPL = { parseSales, parseVehicle, parsePayroll, parseCard };
 
+  /* 누적 검증: 이번 파일의 누적 = 전월 저장 누적 + 이번 달 당월 (1월은 누적 = 당월) */
+  function salesCheck(p, ym, prev) {
+    const m = +String(ym).slice(5), res = { first: m === 1, prevYm: prev && prev.prev_ym, rows: [], bad: 0, missing: false };
+    if (!res.first && !(prev && prev.lines && prev.lines.length)) { res.missing = true; return res; }
+    const pm = {}; ((prev && prev.lines) || []).forEach(l => { pm[l.label] = l; });
+    p.lines.forEach(l => {
+      const base = res.first ? { cum_actual: 0, cum_profit: 0 } : (pm[l.label] || { cum_actual: 0, cum_profit: 0 });
+      const ea = base.cum_actual + l.actual, ep = base.cum_profit + l.profit;
+      const da = l.cum_actual - ea, dp = l.cum_profit - ep;
+      const tol = v => Math.abs(v) > Math.max(100000, Math.abs(l.cum_profit) * 0.001);
+      const bad = tol(da) || tol(dp) || (!res.first && !pm[l.label] && (l.cum_actual || l.cum_profit));
+      if (bad) res.bad++;
+      res.rows.push({ label: l.label, ea, ep, fa: l.cum_actual, fp: l.cum_profit, da, dp, bad });
+    });
+    return res;
+  }
+  window.BranchPL.salesCheck = salesCheck;
+
   /* ══════════ 화면 ══════════ */
   const root = document.getElementById('section-bpl');
   if (!root) return;
@@ -495,7 +513,7 @@
   const okMark = ok => ok ? '<span class="bp-ok">일치</span>' : '<span class="bp-bad">불일치</span>';
   const won = v => Math.round(v).toLocaleString('ko-KR') + '원';
 
-  function wire(inputId, boxId, kind, parser, previewFn, saveFn) {
+  function wire(inputId, boxId, kind, parser, previewFn, saveFn, afterFn) {
     const inp = q(inputId), box = q(boxId);
     inp.addEventListener('change', async () => {
       const f = inp.files[0]; if (!f) return; box.innerHTML = '읽는 중...';
@@ -503,13 +521,26 @@
         const rows = await readSheet(f, wb => findSheet(wb, parser.find));
         const p = parser.fn(rows); S.parsed[kind] = p;
         box.innerHTML = previewFn(p) + `<div style="margin-top:8px"><button class="bp-btn pri" data-save>저장</button></div>`;
+        if (afterFn) afterFn(p, box);
         box.querySelector('[data-save]').onclick = async ev => {
           const btn = ev.target; btn.disabled = true; btn.textContent = '저장 중...';
-          try { const r = await saveFn(p, box); box.insertAdjacentHTML('beforeend', `<div class="bp-pre bp-ok">${esc(r)}</div>`); inp.value = ''; await load(); }
+          try { const r = await saveFn(p, box); btn.textContent = '저장됨'; box.insertAdjacentHTML('beforeend', `<div class="bp-pre bp-ok">${esc(r)}</div>`); inp.value = ''; await load(); }
           catch (e) { btn.disabled = false; btn.textContent = '저장'; box.insertAdjacentHTML('beforeend', `<div class="bp-pre bp-bad">${esc(e.message)}</div>`); }
         };
       } catch (e) { box.innerHTML = `<div class="bp-pre bp-bad">${esc(e.message)}</div>`; }
     });
+  }
+
+
+  function salesCheckHtml(p, ym, prev) {
+    const r = salesCheck(p, ym, prev);
+    if (r.missing) return '<span class="bp-bad">전월 매출 자료가 저장되어 있지 않아 누적을 비교하지 못했습니다.</span> 전월 파일을 먼저 올리면 비교됩니다.';
+    const head = r.first ? '1월 파일: 누적 = 당월인지 비교' : `${r.prevYm} 저장 누적 + ${ym} 당월 = 이번 파일의 누적인지 비교`;
+    if (!r.bad) return `누적 검증 (${head}): <span class="bp-ok">모두 일치</span>`;
+    const w = v => Math.round(v / 1000).toLocaleString('ko-KR');
+    return `누적 검증 (${head}): <span class="bp-bad">${r.bad}줄 차이</span> <span class="bp-note">(천원)</span>
+      <table class="bp" style="margin-top:6px"><thead><tr><th>구분</th><th>예상 누적이익금</th><th>파일 누적이익금</th><th>차이</th><th>누적실적 차이</th></tr></thead><tbody>${r.rows.filter(x => x.bad).map(x => `<tr><td>${esc(x.label.replace('기타:', '기타 '))}</td><td>${w(x.ep)}</td><td>${w(x.fp)}</td><td class="neg">${w(x.dp)}</td><td>${w(x.da)}</td></tr>`).join('')}</tbody></table>
+      <span class="bp-note">전월 파일이 수정되었거나 파일의 이익률 기준이 바뀌었을 수 있습니다. 확인 후 저장하세요.</span>`;
   }
 
   wire('#bpFSales', '#bpPSales', 'sales',
@@ -517,7 +548,19 @@
     p => `<div class="bp-pre">대상 월 <input type="month" id="bpSalesYm" value="${p.ym || ''}"><br>${p.lines.length}줄 · 매출실적 합계 ${won(p.lines.reduce((a, l) => a + l.actual, 0))}
       ${p.check ? `<br>파일 총계 ${won(p.check.total)} → ${okMark(p.check.ok)} · 누적 ${won(p.check.ctotal)} → ${okMark(p.check.cok)}` : ''}
       <br><span class="bp-note">${p.lines.map(l => esc(l.label.replace('기타:', '기타 '))).join(', ')}</span></div>`,
-    async p => { const ym = q('#bpSalesYm').value; if (!ym) throw new Error('대상 월을 입력해 주세요.'); if (ym.slice(0, 4) === String(S.year)) S.ym = ym; const r = await apiPost({ action: 'bp_sales_save', ym, lines: p.lines.map(l => ({ label: l.label, plan: l.plan, actual: l.actual, profit: l.profit, cum_plan: l.cum_plan, cum_actual: l.cum_actual, cum_profit: l.cum_profit })) }); return `${r.ym} 매출 ${r.saved}줄을 저장했습니다.`; });
+    async p => { const ym = q('#bpSalesYm').value; if (!ym) throw new Error('대상 월을 입력해 주세요.'); if (ym.slice(0, 4) === String(S.year)) S.ym = ym; const r = await apiPost({ action: 'bp_sales_save', ym, lines: p.lines.map(l => ({ label: l.label, plan: l.plan, actual: l.actual, profit: l.profit, cum_plan: l.cum_plan, cum_actual: l.cum_actual, cum_profit: l.cum_profit })) }); return `${r.ym} 매출 ${r.saved}줄을 저장했습니다.`; },
+    (p, box) => {
+      const run = async () => {
+        let slot = box.querySelector('[data-chk]');
+        if (!slot) { slot = document.createElement('div'); slot.dataset.chk = '1'; slot.className = 'bp-pre'; box.querySelector('.bp-pre').after(slot); }
+        const ym = (q('#bpSalesYm') || {}).value || p.ym;
+        if (!ym) { slot.innerHTML = ''; return; }
+        slot.textContent = '전월 자료와 누적 비교 중...';
+        try { slot.innerHTML = salesCheckHtml(p, ym, await apiGet({ action: 'bp_sales_prev', ym })); }
+        catch (e) { slot.innerHTML = `<span class="bp-bad">누적 비교를 하지 못했습니다: ${esc(e.message)}</span>`; }
+      };
+      run(); const inp = q('#bpSalesYm'); if (inp) inp.addEventListener('change', run);
+    });
 
   wire('#bpFVeh', '#bpPVeh', 'vehicle',
     { find: rows => has(rows, /부서명/), fn: parseVehicle },
