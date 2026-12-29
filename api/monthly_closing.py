@@ -1213,6 +1213,390 @@ POST_ACTIONS = {
 }
 
 
+# ═══════════════════════════════════════════════════════════════
+# 지사별 손익 (bpl_*)  — 월결산 > 지사별 손익
+#   매출·차량·급여·수금(카드) 자료는 파일 업로드, 임차료·카드수수료 총액은 전표(ledger_vouchers)에서 계산
+#   분류(지사/공통)는 조회할 때 설정값으로 계산하므로, 규칙을 고치면 이미 저장된 달에도 바로 반영됨
+# ═══════════════════════════════════════════════════════════════
+BPL_BRANCHES = ("본사", "강서", "강북", "영남")
+BPL_DEFAULTS = {
+    # 부서/직위에 이 글자가 들어 있으면 공통 (급여·차량 공통)
+    "common_depts": ["대표이사", "마케팅", "수출", "기획", "관리부", "영업총괄", "기술"],
+    # 부서에 이 글자가 있고 지사가 본사(또는 비어 있음)이면 본사
+    "hq_depts": ["자재"],
+    # 지사 표기 → 손익 구분 (수금 파일 고객명 끝 [지사], 직원 지사, 차량명 끝 -지사)
+    "tag_map": {"본사": "본사", "동부": "본사", "강남": "본사", "강서": "강서", "부천": "강서",
+                "강북": "강북", "일산": "강북", "영남": "영남"},
+    # 지사 표기가 없는 수금 건은 담당자로 구분
+    "mgr_map": {"곽명섭": "본사", "김영찬": "본사", "김성오": "강서", "장형민": "강서", "최재완": "강서",
+                "안해민": "강북", "이지우": "강북", "천민호": "강북", "강승모": "영남", "김송섭": "영남"},
+    "card_rates": {"국민": 2.08, "비씨": 2.19, "신한": 2.30, "삼성": 2.08, "외환": 2.07,
+                   "롯데": 2.06, "현대": 2.01, "농협": 2.00},
+    "bank_map": {"국민": "국민", "비씨카드": "비씨", "신한": "신한", "삼성카드": "삼성",
+                 "농협중": "농협", "외환(구)": "외환"},
+    # 금융기관이 비어 있는 카드 건은 가맹점번호로 카드사를 추정
+    "merchant_map": {"9987944311": "롯데", "133555787": "현대"},
+    "unknown_card_rate": 2.1,
+    "rate_emp": 1.15,      # 고용보험 사업주분 % (고용안정·직능 0.25 + 실업급여 0.9)
+    "rate_ind": 0.0,       # 산재보험 % (업종별 요율을 입력)
+    "retire_div": 12,      # 퇴직급여 = (지급총액 − 상여) ÷ 12
+    "emp_override": {},    # {직원명: 구분}  미매핑 직원을 직접 지정
+    "headcount": {},       # {"2026-10": {"본사": 12}}  인원 직접 지정
+}
+BPL_YM_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
+def _bpl_norm(s):
+    return re.sub(r"\s+", "", str(s or ""))
+
+
+def bpl_cfg():
+    rows = rest_request("GET", "bpl_settings?select=value&key=eq.main") or []
+    saved = rows[0]["value"] if rows and isinstance(rows[0].get("value"), dict) else {}
+    cfg = json.loads(json.dumps(BPL_DEFAULTS))
+    for k, v in saved.items():
+        if k in cfg:
+            cfg[k] = v
+    return cfg
+
+
+def bpl_tag_bucket(cfg, tag):
+    t = _bpl_norm(tag)
+    if not t:
+        return None
+    if t in cfg["tag_map"]:
+        return cfg["tag_map"][t]
+    return t if t in BPL_BRANCHES else None
+
+
+def bpl_emp_bucket(cfg, name, dept, position, branch):
+    """직원 한 명의 손익 구분. 부서 규칙 → 지사 → 부서명 속 지사 순. 못 정하면 None(미매핑)"""
+    ov = (cfg.get("emp_override") or {}).get(name or "")
+    if ov:
+        return ov
+    d, p, b = _bpl_norm(dept), _bpl_norm(position), _bpl_norm(branch)
+    for kw in cfg["common_depts"]:
+        k = _bpl_norm(kw)
+        if k and (k in d or k in p):
+            return "공통"
+    for kw in cfg["hq_depts"]:
+        k = _bpl_norm(kw)
+        if k and k in d and (b in ("", "본사") or "본사" in d):
+            return "본사"
+    r = bpl_tag_bucket(cfg, b)
+    if r:
+        return r
+    for n in BPL_BRANCHES:
+        if n in d:
+            return n
+    return None
+
+
+def bpl_vehicle_bucket(cfg, dept, car):
+    d = _bpl_norm(dept)
+    if d == "" or d.startswith("기타"):
+        m = re.search(r"-\s*([^\-\s\]]+)\s*$", car or "")
+        r = bpl_tag_bucket(cfg, m.group(1)) if m else None
+        return r or "공통"
+    return bpl_emp_bucket(cfg, "", dept, "", "") or "공통"
+
+
+def bpl_sales_bucket(label):
+    lab = str(label or "")
+    if lab.startswith("기타:"):
+        x = _bpl_norm(lab[3:])
+        return x if x in BPL_BRANCHES else "공통"
+    return lab if lab in BPL_BRANCHES else "공통"
+
+
+def bpl_card_co(cfg, bank, merchant):
+    co = cfg["bank_map"].get(_bpl_norm(bank))
+    if not co and merchant:
+        mm = {str(k).lstrip("0"): v for k, v in cfg["merchant_map"].items()}
+        co = mm.get(str(merchant).strip().lstrip("0"))
+    return co
+
+
+def _bpl_year(qs):
+    try:
+        y = int(qs.get("year", [""])[0])
+    except ValueError:
+        raise BadRequest("year 값이 올바르지 않습니다.")
+    if not 2000 <= y <= 2100:
+        raise BadRequest("year 값이 올바르지 않습니다.")
+    return y
+
+
+def _bpl_add(d, key, **kv):
+    a = d.setdefault(key, {})
+    for k, v in kv.items():
+        a[k] = a.get(k, 0.0) + v
+    return a
+
+
+def action_bp_settings(qs):
+    return {"ok": True, "settings": bpl_cfg(), "defaults": BPL_DEFAULTS}
+
+
+def action_bp_data(qs):
+    year = _bpl_year(qs)
+    cfg = bpl_cfg()
+    ymr = f"ym=gte.{year}-01&ym=lte.{year}-12"
+    out = {"ok": True, "year": year, "settings": cfg, "warnings": []}
+    warn = out["warnings"]
+
+    # 매출
+    sales, lines = {}, {}
+    for r in _fetch_all(f"bpl_sales?select=*&{ymr}&order=ym.asc,seq.asc"):
+        b = bpl_sales_bucket(r["line_label"])
+        a = _bpl_add(sales.setdefault(r["ym"], {}), b,
+                     plan=num(r["plan"]), actual=num(r["actual"]), profit=num(r["profit"]),
+                     cplan=num(r["cum_plan"]), cactual=num(r["cum_actual"]), cprofit=num(r["cum_profit"]))
+        lines.setdefault(r["ym"], []).append({
+            "label": r["line_label"], "bucket": b, "actual": num(r["actual"]), "profit": num(r["profit"]),
+            "cactual": num(r["cum_actual"]), "cprofit": num(r["cum_profit"])})
+    out["sales"], out["sales_lines"] = sales, lines
+
+    # 급여 / 4대보험 / 퇴직급여 / 인원
+    pay, pay_dept, unmapped, seen_un = {}, {}, [], set()
+    div = num(cfg.get("retire_div")) or 12
+    rate_x = (num(cfg.get("rate_emp")) + num(cfg.get("rate_ind"))) / 100.0
+    for r in _fetch_all(f"bpl_payroll?select=*&{ymr}&order=ym.asc,emp_no.asc"):
+        b = bpl_emp_bucket(cfg, r["name"], r.get("dept"), r.get("position"), r.get("branch"))
+        if b is None:
+            b = "미매핑"
+            if r["name"] not in seen_un:
+                seen_un.add(r["name"])
+                unmapped.append({"name": r["name"], "emp_no": r.get("emp_no"), "dept": r.get("dept"), "branch": r.get("branch")})
+        gross, bonus = num(r["gross"]), num(r["bonus"])
+        ins = num(r["health"]) + num(r["ltc"]) + num(r["pension"]) + gross * rate_x
+        retire = max(gross - bonus, 0.0) / div
+        _bpl_add(pay.setdefault(r["ym"], {}), b, gross=gross, bonus=bonus, ins=ins, retire=retire,
+                 n=1.0 if gross > 0 else 0.0)
+        _bpl_add(pay_dept.setdefault(r["ym"], {}), (r.get("dept") or "(부서 없음)") + "|" + b, gross=gross)
+    for ym, ov in (cfg.get("headcount") or {}).items():
+        if ym in pay:
+            for b, n in (ov or {}).items():
+                pay[ym].setdefault(b, {})["n_set"] = num(n)
+    out["payroll"] = pay
+    out["payroll_dept"] = {ym: [{"dept": k.split("|")[0], "bucket": k.split("|")[1], "gross": v["gross"]}
+                                for k, v in d.items()] for ym, d in pay_dept.items()}
+    out["unmapped"] = unmapped
+    if unmapped:
+        warn.append(f"급여에서 지사를 정하지 못한 직원이 {len(unmapped)}명 있습니다. (미매핑 열에 별도 표시)")
+    if num(cfg.get("rate_ind")) == 0:
+        warn.append("산재보험 요율이 0%로 되어 있어 4대보험에 산재 사업주분이 빠져 있습니다. 설정에서 요율을 입력하세요.")
+
+    # 차량
+    veh = {}
+    for r in _fetch_all(f"bpl_vehicle?select=*&period_to=gte.{year}-01&period_to=lte.{year}-12&order=period_from.asc,seq.asc"):
+        b = bpl_vehicle_bucket(cfg, r.get("dept"), r.get("car"))
+        k = (r["period_from"], r["period_to"], b, r.get("dept") or "")
+        a = veh.setdefault(k, {"from": k[0], "to": k[1], "bucket": b, "dept": k[3], "total": 0.0})
+        a["total"] += num(r["total"])
+    out["vehicle"] = list(veh.values())
+
+    # 임차료 · 카드수수료 총액 (전표)
+    rent, fee_total = {}, {}
+    vq = (f"ledger_vouchers?select=voucher_date,account_code,debit,credit,summary&account_code=in.(81900,83100)"
+          f"&committed=eq.true&voucher_date=gte.{year}-01-01&voucher_date=lte.{year}-12-31&order=voucher_date.asc,id.asc")
+    unk_rent = 0.0
+    for r in _fetch_all(vq):
+        ym = r["voucher_date"][:7]
+        amt = num(r["debit"]) - num(r["credit"])
+        sm = r.get("summary") or ""
+        if str(r["account_code"]) == "81900":
+            m = re.match(r"\s*(본사|강서|강북|영남)\s*[.\s]", sm)
+            b = m.group(1) if m else "공통"
+            if not m:
+                unk_rent += amt
+            _bpl_add(rent.setdefault(ym, {}), b, amt=amt)
+        elif re.search(r"카드.*수수료", sm):
+            fee_total[ym] = fee_total.get(ym, 0.0) + amt
+    out["rent"] = {ym: {b: v["amt"] for b, v in d.items()} for ym, d in rent.items()}
+    miss = sorted(m for m in set(sales) | set(pay) if m not in rent)
+    if miss:
+        warn.append("임차료 전표가 없는 달: " + ", ".join(miss) + " (전표를 올리면 자동 반영됩니다)")
+    if abs(unk_rent) >= 1:
+        warn.append(f"임차료 중 적요에 지사(본사./강서./강북./영남.)가 없는 금액 {round(unk_rent):,}원은 공통으로 넣었습니다.")
+
+    # 카드 수금 → 지사별 수수료 비중
+    wts, unk_co, unk_b = {}, 0, 0
+    for r in _fetch_all(f"bpl_card?select=ym,manager,customer,bank,merchant_no,amount&{ymr}&order=receipt_no.asc,line_no.asc"):
+        m = re.search(r"\[([^\]]+)\]\s*$", r.get("customer") or "")
+        b = bpl_tag_bucket(cfg, m.group(1)) if m else None
+        b = b or cfg["mgr_map"].get(_bpl_norm(r.get("manager"))) or "미매핑"
+        if b == "미매핑":
+            unk_b += 1
+        co = bpl_card_co(cfg, r.get("bank"), r.get("merchant_no"))
+        rate = cfg["card_rates"].get(co) if co else None
+        if rate is None:
+            unk_co += 1
+            rate = num(cfg.get("unknown_card_rate"))
+        _bpl_add(wts.setdefault(r["ym"], {}), b, w=num(r["amount"]) * rate / 100.0)
+    card, card_meta = {}, {}
+    for ym in sorted(set(wts) | set(fee_total)):
+        w = {b: v["w"] for b, v in wts.get(ym, {}).items()}
+        est = sum(w.values())
+        led = fee_total.get(ym)
+        total = led if led is not None else est
+        meta = {"ledger": led, "estimate": est, "source": "ledger" if led is not None else "estimate"}
+        if est > 0:
+            card[ym] = {b: total * v / est for b, v in w.items()}
+        else:
+            card[ym] = {"공통": total}
+            if total:
+                warn.append(f"{ym} 카드수수료 {round(total):,}원은 카드수금 자료가 없어 공통으로 넣었습니다.")
+        card_meta[ym] = meta
+    out["card"], out["card_meta"] = card, card_meta
+    if unk_co:
+        warn.append(f"카드수금 {unk_co}건은 카드사를 알 수 없어 기본 수수료율({cfg['unknown_card_rate']}%)을 적용했습니다.")
+    if unk_b:
+        warn.append(f"카드수금 {unk_b}건은 지사를 알 수 없어 미매핑으로 표시했습니다.")
+    for ym, m in card_meta.items():
+        if m["source"] == "estimate":
+            warn.append(f"{ym} 카드수수료는 전표가 없어 수금×수수료율로 추정한 값입니다.")
+    return out
+
+
+def _bpl_replace(table, flt, rows, chunk=400):
+    rest_request("DELETE", f"{table}?{flt}", prefer="return=minimal")
+    for i in range(0, len(rows), chunk):
+        rest_request("POST", table, body=rows[i:i + chunk], prefer="return=minimal")
+
+
+def _bpl_ym(v, label="ym"):
+    v = str(v or "")
+    if not BPL_YM_RE.match(v):
+        raise BadRequest(f"{label} 값이 올바르지 않습니다. (예: 2026-10)")
+    return v
+
+
+def post_bp_settings_save(body):
+    s = body.get("settings")
+    if not isinstance(s, dict):
+        raise BadRequest("settings 값이 없습니다.")
+    clean = {k: s[k] for k in BPL_DEFAULTS if k in s}
+    rest_request("POST", "bpl_settings?on_conflict=key",
+                 body=[{"key": "main", "value": clean, "updated_at": datetime.datetime.utcnow().isoformat() + "Z"}],
+                 prefer="resolution=merge-duplicates,return=minimal")
+    return {"ok": True}
+
+
+def post_bp_sales_save(body):
+    ym = _bpl_ym(body.get("ym"))
+    lines = body.get("lines") or []
+    if not lines:
+        raise BadRequest("저장할 매출 줄이 없습니다.")
+    rows, seen = [], set()
+    for i, ln in enumerate(lines):
+        lab = str(ln.get("label") or "").strip()
+        if not lab or lab in seen:
+            raise BadRequest(f"매출 줄 이름이 비었거나 중복입니다: {lab or '(빈칸)'}")
+        seen.add(lab)
+        rows.append({"ym": ym, "line_label": lab, "seq": i,
+                     "plan": num(ln.get("plan")), "actual": num(ln.get("actual")), "profit": num(ln.get("profit")),
+                     "cum_plan": num(ln.get("cum_plan")), "cum_actual": num(ln.get("cum_actual")),
+                     "cum_profit": num(ln.get("cum_profit"))})
+    _bpl_replace("bpl_sales", f"ym=eq.{ym}", rows)
+    return {"ok": True, "ym": ym, "saved": len(rows)}
+
+
+def post_bp_payroll_save(body):
+    rows_in = body.get("rows") or []
+    if not rows_in:
+        raise BadRequest("저장할 급여 자료가 없습니다.")
+    yms = sorted({_bpl_ym(r.get("ym")) for r in rows_in})
+    emps = rest_request("GET", "employees?select=name,branch,department,position,status&limit=1000") or []
+    by_name = {}
+    for e in emps:   # 같은 이름이면 재직자 우선
+        cur = by_name.get(e["name"])
+        if cur is None or (cur.get("status") != "재직" and e.get("status") == "재직"):
+            by_name[e["name"]] = e
+    snap = {}
+    for r in _fetch_all(f"bpl_payroll?select=ym,emp_no,name,dept,position,branch&ym=in.({','.join(yms)})&order=ym.asc"):
+        snap[(r["ym"], r["emp_no"], r["name"])] = r
+    out, unmatched, seen = [], set(), set()
+    for r in rows_in:
+        name = str(r.get("name") or "").strip()
+        emp_no = str(r.get("emp_no") or "").strip()
+        if not name:
+            continue
+        key = (r["ym"], emp_no, name)
+        if key in seen:
+            continue
+        seen.add(key)
+        old = snap.get(key)
+        if old:   # 이미 저장된 달은 그때의 부서/지사를 유지
+            dept, pos, br = old.get("dept"), old.get("position"), old.get("branch")
+        else:
+            e = by_name.get(name)
+            if e is None:
+                unmatched.add(name)
+            dept, pos, br = (e.get("department"), e.get("position"), e.get("branch")) if e else (None, None, None)
+        out.append({"ym": r["ym"], "emp_no": emp_no, "name": name, "dept": dept, "position": pos, "branch": br,
+                    "gross": num(r.get("gross")), "bonus": num(r.get("bonus")), "health": num(r.get("health")),
+                    "ltc": num(r.get("ltc")), "pension": num(r.get("pension")), "employment": num(r.get("employment"))})
+    _bpl_replace("bpl_payroll", f"ym=in.({','.join(yms)})", out)
+    return {"ok": True, "months": yms, "saved": len(out), "unmatched": sorted(unmatched)}
+
+
+def post_bp_vehicle_save(body):
+    pf = _bpl_ym(body.get("period_from"), "period_from")
+    pt = _bpl_ym(body.get("period_to"), "period_to")
+    if pf > pt:
+        raise BadRequest("시작월이 끝월보다 늦습니다.")
+    lines = body.get("lines") or []
+    if not lines:
+        raise BadRequest("저장할 차량 줄이 없습니다.")
+    keys = ("fuel", "repair", "toll", "tax", "depr", "insurance", "rent", "total")
+    rows = []
+    for i, ln in enumerate(lines):
+        rows.append({"period_from": pf, "period_to": pt, "seq": i, "dept": ln.get("dept"), "car": ln.get("car"),
+                     "driver": ln.get("driver"), "note": ln.get("note"), **{k: num(ln.get(k)) for k in keys}})
+    gt = body.get("grand_total")
+    if gt is not None and abs(sum(r["total"] for r in rows) - num(gt)) > 2:
+        raise BadRequest("차량별 총계의 합이 파일의 총계와 다릅니다. 파일을 확인해 주세요.")
+    for e in _fetch_all("bpl_vehicle?select=period_from,period_to&order=period_from.asc,period_to.asc,seq.asc"):
+        same = e["period_from"] == pf and e["period_to"] == pt
+        if not same and e["period_from"] <= pt and pf <= e["period_to"]:
+            raise BadRequest(f"이미 저장된 {e['period_from']}~{e['period_to']} 자료와 기간이 겹칩니다. "
+                             "같은 기간이면 그대로 다시 올리고, 다르면 겹치는 자료를 먼저 확인해 주세요.")
+    _bpl_replace("bpl_vehicle", f"period_from=eq.{pf}&period_to=eq.{pt}", rows)
+    return {"ok": True, "period_from": pf, "period_to": pt, "saved": len(rows)}
+
+
+def post_bp_card_save(body):
+    rows_in = body.get("rows") or []
+    if not rows_in:
+        raise BadRequest("저장할 카드수금 자료가 없습니다.")
+    rows, seen = [], set()
+    for r in rows_in:
+        no = str(r.get("receipt_no") or "").strip()
+        ln = int(num(r.get("line_no")) or 1)
+        d = str(r.get("pay_date") or "").replace("/", "-")[:10]
+        if not no or (no, ln) in seen or not re.match(r"^\d{4}-\d{2}-\d{2}$", d):
+            continue
+        seen.add((no, ln))
+        rows.append({"receipt_no": no, "line_no": ln, "pay_date": d, "ym": d[:7], "manager": r.get("manager"),
+                     "customer": r.get("customer"), "bank": r.get("bank"),
+                     "merchant_no": str(r.get("merchant_no") or "").strip(), "amount": num(r.get("amount"))})
+    for i in range(0, len(rows), 400):
+        rest_request("POST", "bpl_card?on_conflict=receipt_no,line_no", body=rows[i:i + 400],
+                     prefer="resolution=merge-duplicates,return=minimal")
+    return {"ok": True, "saved": len(rows), "months": sorted({r["ym"] for r in rows})}
+
+
+POST_ACTIONS.update({
+    "bp_settings_save": post_bp_settings_save,
+    "bp_sales_save": post_bp_sales_save,
+    "bp_payroll_save": post_bp_payroll_save,
+    "bp_vehicle_save": post_bp_vehicle_save,
+    "bp_card_save": post_bp_card_save,
+})
+
+
+
 class handler(BaseHTTPRequestHandler):
 
     def do_OPTIONS(self):
@@ -1486,6 +1870,8 @@ class handler(BaseHTTPRequestHandler):
                 msg = "DB에 135_ledger_cash_counter.sql을 먼저 실행해 주세요."
             elif "ledger_fx_anchor" in str(msg) or "ledger_fx_rate" in str(msg):
                 msg = "DB에 134_ledger_fx.sql을 먼저 실행해 주세요."
+            elif "bpl_" in str(msg) and ("does not exist" in str(msg) or "Could not find" in str(msg)):
+                msg = "DB에 136_branch_pl.sql을 먼저 실행해 주세요."
             elif "ledger_pl_monthly" in str(msg):
                 msg = "DB에 132_ledger_pl_monthly.sql을 먼저 실행해 주세요."
             elif "ledger_pl_lines" in str(msg):
@@ -1517,6 +1903,8 @@ class handler(BaseHTTPRequestHandler):
                 "fx": lambda: action_fx(qs),
                 "cashcounter": lambda: action_cash_counter(qs),
                 "fxrate": lambda: action_fxrate(qs),
+                "bp_data": lambda: action_bp_data(qs),
+                "bp_settings": lambda: action_bp_settings(qs),
             }.get(action)
             if not fn:
                 return self._json(400, {"ok": False, "message": "알 수 없는 action입니다."})
