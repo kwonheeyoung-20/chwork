@@ -599,7 +599,7 @@
     if (!box) { box = document.createElement('div'); box.id = 'bpUnmapped'; q('#bpWarn').after(box); }
     if (!un.length) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="bp-card"><h3>지사를 정하지 못한 직원 ${un.length}명</h3><p>그룹웨어 직원 정보에 이름이 없거나 지사·부서가 비어 있는 직원입니다. 구분을 고르면 저장됩니다. 그룹웨어에서 지사를 입력하면 자동으로 정해집니다.</p>
-      <table class="bp"><tbody>${un.map((u, i) => `<tr><td>${esc(u.name)} <span class="bp-note">${esc(u.dept || '')} ${esc(u.branch || '')}</span></td><td><select data-un="${i}"><option value="">선택</option>${['본사', '강서', '강북', '영남', '공통'].map(b => `<option>${b}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
+      <table class="bp"><tbody>${un.map((u, i) => `<tr><td>${esc(u.name)} <span class="bp-note">${esc(u.dept || '')} ${esc(u.branch || '')}</span></td><td><select data-un="${i}"><option value="">선택</option>${['본사', '강서', '강북', '영남', '공통'].map(b => `<option value="${b}">${b}</option>`).join('')}${['본사', '강서', '강북', '영남'].map(b => `<option value="${b},영업">${b} · 영업 인원</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>`;
     box.querySelectorAll('select[data-un]').forEach(sel => sel.addEventListener('change', async () => {
       if (!sel.value) return; const u = un[+sel.dataset.un];
       const s = JSON.parse(JSON.stringify(S.data.settings)); s.emp_override = s.emp_override || {}; s.emp_override[u.name] = sel.value;
@@ -628,7 +628,7 @@
         <label>퇴직급여 = (지급총액 − 상여) ÷ <input type="number" step="1" id="bsDiv" value="${s.retire_div}" style="width:70px"></label><br><br>
         <label>카드사를 모를 때 수수료율(%) <input type="number" step="0.01" id="bsUnk" value="${s.unknown_card_rate}"></label>
         </div>
-      <div class="bp-card"><h3>직원 직접 지정</h3><p>한 줄에 한 명, 이름=구분(본사·강서·강북·영남·공통). 여기에 적은 직원은 그룹웨어 부서·지사와 상관없이 이 구분으로 계산되고, 이미 저장된 달에도 적용됩니다. 줄을 지우면 자동 분류로 돌아갑니다.</p><textarea id="bsOv">${esc(kv(s.emp_override))}</textarea></div></div>
+      <div class="bp-card"><h3>직원 직접 지정</h3><p>한 줄에 한 명, 이름=구분(본사·강서·강북·영남·공통). 영업 인원으로도 세려면 이름=강북,영업 처럼 적습니다. 여기에 적은 직원은 그룹웨어 부서·지사와 상관없이 이 구분으로 계산되고, 이미 저장된 달에도 적용됩니다. 줄을 지우면 자동 분류로 돌아갑니다.</p><textarea id="bsOv">${esc(kv(s.emp_override))}</textarea></div></div>
       <button class="bp-btn pri" id="bsSave">설정 저장</button>`;
     q('#bsSave').onclick = async () => {
       const ns = JSON.parse(JSON.stringify(s));
