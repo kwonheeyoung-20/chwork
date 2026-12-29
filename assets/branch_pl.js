@@ -1,6 +1,6 @@
 /* branch_pl.js — 지사별 손익 (월결산 > 지사별 손익, 관리자 전용)
- * 자료: 매출(월간 업무계획 대 실적) · 차량비용(차량별 비용현황) · 급여(급여지급현황 사원별) · 카드수금(수금 내역) 업로드
- *       임차료·카드수수료 총액은 전표에서 서버가 계산. 지사 구분 규칙은 설정에서 수정.
+ * 자료: 매출(월간 업무계획 대 실적) · 차량유지비(차량별 비용현황) · 급여(급여지급현황 사원별) · 카드수금(수금 내역) 업로드
+ *       건물임차료·카드수수료 총액은 전표에서 서버가 계산. 지사 구분 규칙은 설정에서 수정.
  */
 (function () {
   'use strict';
@@ -234,6 +234,9 @@
     #section-bpl table.bp td.neg{color:#c62828}
     #section-bpl table.bp td.mut{color:var(--text-secondary)}
     #section-bpl table.bp td.edit{cursor:pointer;text-decoration:underline dotted}
+    #section-bpl table.bp td.bpnote{font-size:12px;min-width:240px;outline:none}
+    #section-bpl table.bp td.bpnote.auto{color:var(--text-secondary)}
+    #section-bpl table.bp td.bpnote:focus{background:rgba(37,99,235,.08)}
     #section-bpl .bp-card{border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin:0 0 12px;background:var(--surface)}
     #section-bpl .bp-card h3{margin:0 0 6px;font-size:14px}
     #section-bpl .bp-card p{margin:0 0 8px;font-size:12.5px;color:var(--text-secondary);line-height:1.6}
@@ -253,6 +256,7 @@
       <span class="bp-seg" id="bpUnit"><button data-u="1000" class="on">천원</button><button data-u="1">원</button></span>
       <button class="bp-btn" id="bpReload">새로고침</button>
       <button class="bp-btn" id="bpXlsx">엑셀로 저장</button>
+      <button class="bp-btn pri" id="bpReport">보고서(한 장) 열기</button>
     </div>
     <div id="bpMsg"></div>
     <div id="bpWarn"></div>
@@ -263,7 +267,7 @@
     <details id="bpUp"><summary>자료 올리기 (매월)</summary>
       <div class="bp-grid">
         <div class="bp-card"><h3>① 매출 · 월간 업무계획 대 실적</h3><p>엑셀(.xlsx). 올리면 월과 합계를 확인한 뒤 저장합니다. 같은 월을 다시 올리면 덮어씁니다.</p><input type="file" id="bpFSales" accept=".xlsx,.xls"><div id="bpPSales"></div></div>
-        <div class="bp-card"><h3>② 차량비용 · 차량별 비용현황</h3><p>엑셀(.xlsx). 누계 파일은 기준 월까지의 누계로 저장되고, 월분 파일은 그 월로 저장됩니다. 기간이 겹치는 자료는 저장되지 않습니다.</p><input type="file" id="bpFVeh" accept=".xlsx,.xls"><div id="bpPVeh"></div></div>
+        <div class="bp-card"><h3>② 차량유지비 · 차량별 비용현황</h3><p>엑셀(.xlsx). 누계 파일은 기준 월까지의 누계로 저장되고, 월분 파일은 그 월로 저장됩니다. 기간이 겹치는 자료는 저장되지 않습니다.</p><input type="file" id="bpFVeh" accept=".xlsx,.xls"><div id="bpPVeh"></div></div>
         <div class="bp-card"><h3>③ 급여 · 급여지급현황(사원별)</h3><p>엑셀. 직원이 추가되어도 파일에 있는 직원은 모두 읽습니다. 부서·지사는 그룹웨어 직원 정보에서 가져옵니다.</p><input type="file" id="bpFPay" accept=".xlsx,.xls"><div id="bpPPay"></div></div>
         <div class="bp-card"><h3>④ 카드수금 · 수금 내역</h3><p>엑셀(.xls/.xlsx). 처음엔 1~10월 전체, 이후엔 해당 월만 올리세요. 수금번호가 같으면 덮어써서 중복되지 않습니다.</p><input type="file" id="bpFCard" accept=".xlsx,.xls"><div id="bpPCard"></div></div>
       </div>
@@ -279,11 +283,12 @@
 
   /* ── 계산 ── */
   const monthsUpTo = ym => { const y = ym.slice(0, 4), m = +ym.slice(5); return Array.from({ length: m }, (_, i) => `${y}-${pad2(i + 1)}`); };
+  const fp2 = v => (v == null || !isFinite(v)) ? '-' : (Math.round(v * 100) / 100).toFixed(2) + '%';
   function calc() {
     const D = S.data, ym = S.ym; if (!D || !ym) return null;
     const months = S.mode === 'm' ? [ym] : monthsUpTo(ym);
     const keys = new Set(COLS.concat(['공통', '미매핑']));
-    const R = {}; const get = b => R[b] || (R[b] = { plan: 0, sales: 0, profit: 0, pay: 0, ins: 0, retire: 0, veh: 0, rent: 0, card: 0, nSum: 0, nCnt: 0, nSet: null });
+    const R = {}; const get = b => R[b] || (R[b] = { plan: 0, sales: 0, profit: 0, pay: 0, ins: 0, retire: 0, veh: 0, rent: 0, card: 0, nSum: 0, nsSum: 0, nCnt: 0, nsSet: null });
     keys.forEach(get);
     const note = [];
     // 매출: 누적은 해당 월 파일의 누적 칸(없으면 월 합산)
@@ -297,88 +302,185 @@
     months.forEach(m => {
       // 인원 평균의 분모: 급여 자료가 있는 달이면 그 구분에 사람이 없던 달도 0명으로 센다
       if (D.payroll[m]) Object.keys(R).forEach(b => { get(b).nCnt += 1; });
-      for (const b in (D.payroll[m] || {})) { const p = D.payroll[m][b], r = get(b); r.pay += p.gross || 0; r.ins += p.ins || 0; r.retire += p.retire || 0; const n = p.n_set != null ? p.n_set : (p.n || 0); r.nSum += n; if (S.mode === 'm' && p.n_set != null) r.nSet = p.n_set; }
+      for (const b in (D.payroll[m] || {})) {
+        const p = D.payroll[m][b], r = get(b);
+        r.pay += p.gross || 0; r.ins += p.ins || 0; r.retire += p.retire || 0;
+        r.nSum += p.n || 0;
+        r.nsSum += p.ns_set != null ? p.ns_set : (p.ns || 0);
+        if (S.mode === 'm' && p.ns_set != null) r.nsSet = p.ns_set;
+      }
       for (const b in (D.rent[m] || {})) get(b).rent += D.rent[m][b];
       for (const b in (D.card[m] || {})) get(b).card += D.card[m][b];
     });
     if (!months.some(m => D.payroll[m])) note.push('이 기간의 급여 자료가 없습니다.');
-    // 차량
+    // 차량유지비
     const vrows = D.vehicle || [];
-    let vUsed = 0;
+    let vUsed = 0; let vLump = null;
     if (S.mode === 'm') {
       vrows.filter(v => v.from === ym && v.to === ym).forEach(v => { get(v.bucket).veh += v.total; vUsed++; });
       if (!vUsed) {
         const base = vrows.find(v => v.from < v.to && v.from <= ym && ym <= v.to);
-        note.push(base ? `차량비용: ${ym}은 ${base.from}~${base.to} 누계에 포함되어 월별로 나눌 수 없습니다. (누적 보기에서 확인)` : '이 월의 차량비용 자료가 없습니다.');
+        if (base) vLump = base;
+        note.push(base ? `차량유지비: ${ym}은 ${base.from}~${base.to} 누계에 포함되어 월별로 나눌 수 없습니다. (누적 보기에서 확인)` : '이 월의 차량유지비 자료가 없습니다.');
       }
     } else {
       vrows.filter(v => v.to <= ym).forEach(v => { get(v.bucket).veh += v.total; vUsed++; });
       const lastTo = vrows.reduce((a, v) => v.to > a ? v.to : a, '');
-      if (!vUsed) note.push('차량비용: 기준월 이전까지의 자료가 없습니다.');
-      else if (lastTo < ym) note.push(`차량비용은 ${lastTo}까지만 올라와 있습니다.`);
+      if (!vUsed) note.push('차량유지비: 기준월 이전까지의 자료가 없습니다.');
+      else if (lastTo < ym) note.push(`차량유지비는 ${lastTo}까지만 올라와 있습니다.`);
     }
     const out = {};
     for (const b in R) { const r = R[b]; if (b === '미매핑' && !(r.sales || r.pay || r.card || r.veh || r.rent)) continue; out[b] = r; }
-    return { R: out, note, months };
+    return { R: out, note, months, vLump };
   }
 
-  function build() {
-    const c = calc(); const tbl = q('#bpTable');
-    if (!c) { tbl.innerHTML = ''; return; }
+  /* 건물임차료 비고: 지사별 월 금액과 변경(인상) 시점을 전표에서 자동 계산 */
+  function rentAutoNote() {
+    const D = S.data, ms = Object.keys(D.rent || {}).filter(m => m <= S.ym && m.slice(0, 4) === S.ym.slice(0, 4)).sort();
+    if (!ms.length) return '';
+    const a = v => Math.round(v / S.unit).toLocaleString('ko-KR');
+    const parts = [];
+    COLS.forEach(b => {
+      const ser = ms.map(m => [m, (D.rent[m] || {})[b] || 0]).filter(x => x[1]);
+      if (!ser.length) return;
+      let t = `${b} ${a(ser[ser.length - 1][1])}`;
+      const ch = []; for (let i = 1; i < ser.length; i++) if (Math.abs(ser[i][1] - ser[i - 1][1]) >= 1) ch.push(`${+ser[i][0].slice(5)}월부터 ${a(ser[i][1])}`);
+      if (ch.length) t += `(${ch.join(', ')})`;
+      parts.push(t);
+    });
+    return parts.length ? '월 ' + parts.join(' / ') : '';
+  }
+
+  /* 표 모델: 화면 표와 보고서가 같이 쓴다 */
+  function model() {
+    const c = calc(); if (!c) return null;
+    const D = S.data, st = D.settings || {};
     const cols = COLS.concat(['__sum', '공통']); if (c.R['미매핑']) cols.push('미매핑'); cols.push('__all');
     const val = (b, f) => (c.R[b] ? c.R[b][f] : 0) || 0;
     const sumOf = (bs, f) => bs.reduce((a, b) => a + val(b, f), 0);
     const bucketsAll = Object.keys(c.R);
     const get = (col, f) => col === '__sum' ? sumOf(COLS, f) : col === '__all' ? sumOf(bucketsAll, f) : val(col, f);
     const cost = col => ['pay', 'ins', 'retire', 'veh', 'rent', 'card'].reduce((a, f) => a + get(col, f), 0);
-    const nOf = col => {
-      const one = b => { const r = c.R[b]; if (!r) return 0; if (r.nSet != null) return r.nSet; return r.nCnt ? r.nSum / r.nCnt : 0; };
-      return col === '__sum' ? COLS.reduce((a, b) => a + one(b), 0) : col === '__all' ? bucketsAll.reduce((a, b) => a + one(b), 0) : one(col);
-    };
-    const head = `<thead><tr><th>${S.mode === 'm' ? S.ym + ' 월별' : S.ym.slice(0, 4) + '-01 ~ ' + S.ym + ' 누적'} (${S.unit === 1000 ? '천원' : '원'})</th>${cols.map(k => `<th class="${k === '__sum' ? 'sum' : ''}">${k === '__sum' ? '지사 합계' : k === '__all' ? '전체' : k}</th>`).join('')}</tr></thead>`;
-    const row = (label, fnc, o) => {
-      o = o || {};
-      return `<tr class="${o.cls || ''}"><td>${label}</td>${cols.map(k => {
-        const v = fnc(k); const isP = o.pct; const txt = isP ? fp(v) : (o.n ? fn1(v) : fm(v));
-        return `<td class="${k === '__sum' ? 'sum' : ''} ${(!isP && !o.n && v < 0) ? 'neg' : ''} ${o.mut ? 'mut' : ''}">${txt}</td>`;
-      }).join('')}</tr>`;
-    };
-    const sec = t => `<tr class="sec"><td colspan="${cols.length + 1}">${t}</td></tr>`;
+    const avg = (r, f, setF) => !r ? 0 : (setF && r[setF] != null ? r[setF] : (r.nCnt ? r[f] / r.nCnt : 0));
+    const nsOf = col => col === '__sum' ? COLS.reduce((a, b) => a + avg(c.R[b], 'nsSum', 'nsSet'), 0) : col === '__all' ? bucketsAll.reduce((a, b) => a + avg(c.R[b], 'nsSum', 'nsSet'), 0) : avg(c.R[col], 'nsSum', 'nsSet');
+    const nOf = col => col === '__sum' ? COLS.reduce((a, b) => a + avg(c.R[b], 'nSum'), 0) : col === '__all' ? bucketsAll.reduce((a, b) => a + avg(c.R[b], 'nSum'), 0) : avg(c.R[col], 'nSum');
     const rate = (a, b) => b ? a / b * 100 : null;
+    const noPer = k => k === '공통' || k === '미매핑' || k === '__all';
+    const per = (k, f) => { if (noPer(k)) return null; const n = nsOf(k); return n > 0 ? f(k) / n : null; };
+    const rows = [];
+    const R_ = (key, label, fn, o) => rows.push(Object.assign({ key, label, vals: cols.map(fn) }, o || {}));
+    const SEC = t => rows.push({ sec: t });
+    const estMonths = c.months.filter(m => D.card_meta && D.card_meta[m] && D.card_meta[m].source === 'estimate');
+    const auto = {
+      sales: '월간 업무계획 대 실적 (VAT 별도)',
+      pay: '급여지급현황 지급총액 (상여·수당 포함)',
+      ins: `건강·장기요양·국민연금은 근로자분과 동일, 고용 ${st.rate_emp}%·산재 ${st.rate_ind}%`,
+      retire: `(지급총액 − 상여) ÷ ${st.retire_div} 추정`,
+      veh: c.vLump ? `${c.vLump.from}~${c.vLump.to} 누계에 포함` : '차량별 비용현황',
+      rent: rentAutoNote(),
+      card: estMonths.length ? '전표가 없는 달은 수금×수수료율 추정' : '전표 금액을 카드수금 비중으로 배분',
+      ns: '영업부 소속 급여 지급 인원' + (S.mode === 'c' ? ' (월평균)' : ''),
+    };
+    SEC('매출');
+    R_('plan', '매출계획', k => get(k, 'plan'), { mut: true });
+    R_('sales', '매출실적 (VAT 별도)', k => get(k, 'sales'), { auto: auto.sales });
+    R_('ach', '달성률', k => (k === '공통' || k === '미매핑') ? null : rate(get(k, 'sales'), get(k, 'plan')), { pct: 1, mut: true });
+    R_('profit', '매출이익금', k => get(k, 'profit'), { cls: 'tot' });
+    R_('pm', '매출이익률', k => rate(get(k, 'profit'), get(k, 'sales')), { pct: 1, mut: true });
+    SEC('판관비');
+    R_('pay', '급여(상여·수당 포함)', k => get(k, 'pay'), { auto: auto.pay });
+    R_('ins', '4대보험(회사부담)', k => get(k, 'ins'), { auto: auto.ins });
+    R_('retire', '퇴직급여(추정)', k => get(k, 'retire'), { auto: auto.retire });
+    R_('veh', '차량유지비', k => get(k, 'veh'), { auto: auto.veh });
+    R_('rent', '건물임차료', k => get(k, 'rent'), { auto: auto.rent });
+    R_('card', '카드수수료', k => get(k, 'card'), { auto: auto.card });
+    R_('cardp', '　카드수수료율 (매출액 대비)', k => rate(get(k, 'card'), get(k, 'sales')), { pct2: 1, mut: true });
+    R_('cost', '판관비 합계', k => cost(k), { cls: 'tot' });
+    SEC('손익');
+    R_('net', '지사 손익 (매출이익금 − 판관비)', k => get(k, 'profit') - cost(k), { cls: 'tot' });
+    R_('netp', '손익률 (매출 대비)', k => rate(get(k, 'profit') - cost(k), get(k, 'sales')), { pct: 1, mut: true });
+    SEC('1인당 (영업 인원 기준)');
+    rows.push({ key: 'ns', label: S.mode === 'c' ? '영업 인원 (월 평균)' : '영업 인원 (숫자를 눌러 수정)', vals: cols.map(k => nsOf(k)), n: 1, hc: S.mode === 'm', auto: auto.ns });
+    R_('n', '　전체 인원 (참고)', k => nOf(k), { n: 1, mut: true });
+    R_('pc_sales', '1인당 매출', k => per(k, x => get(x, 'sales')));
+    R_('pc_profit', '1인당 매출이익금', k => per(k, x => get(x, 'profit')));
+    R_('pc_net', '1인당 손익', k => per(k, x => get(x, 'profit') - cost(x)), { cls: 'tot' });
+    return { cols, rows, note: c.note };
+  }
+  const colName = k => k === '__sum' ? '지사 합계' : k === '__all' ? '전체' : k;
+  const noteKey = () => `${S.mode}|${S.ym}`;
+  const noteOf = r => { const n = ((S.data.settings.notes || {})[noteKey()] || {})[r.key]; return (n != null && n !== '') ? { t: n, auto: false } : { t: r.auto || '', auto: true }; };
+  const cellTxt = (r, v) => r.pct ? fp(v) : r.pct2 ? fp2(v) : r.n ? fn1(v) : fm(v);
+
+  function build() {
+    const m = model(); const tbl = q('#bpTable');
+    if (!m) { tbl.innerHTML = ''; return; }
+    const { cols, rows } = m;
+    const head = `<thead><tr><th>${S.mode === 'm' ? S.ym + ' 월별' : S.ym.slice(0, 4) + '-01 ~ ' + S.ym + ' 누적'} (${S.unit === 1000 ? '천원' : '원'})</th>${cols.map(k => `<th class="${k === '__sum' ? 'sum' : ''}">${colName(k)}</th>`).join('')}<th style="text-align:left;min-width:240px">비고 (눌러서 입력)</th></tr></thead>`;
     let h = head + '<tbody>';
-    h += sec('매출');
-    h += row('매출계획', k => get(k, 'plan'), { mut: true });
-    h += row('매출실적 (VAT 별도)', k => get(k, 'sales'));
-    h += row('달성률', k => (k === '공통' || k === '미매핑') ? null : rate(get(k, 'sales'), get(k, 'plan')), { pct: true, mut: true });
-    h += row('매출이익금', k => get(k, 'profit'), { cls: 'tot' });
-    h += row('매출이익률', k => rate(get(k, 'profit'), get(k, 'sales')), { pct: true, mut: true });
-    h += sec('판관비');
-    h += row('급여(상여·수당 포함)', k => get(k, 'pay'));
-    h += row('4대보험(회사부담)', k => get(k, 'ins'));
-    h += row('퇴직급여(추정)', k => get(k, 'retire'));
-    h += row('차량비용', k => get(k, 'veh'));
-    h += row('임차료', k => get(k, 'rent'));
-    h += row('카드수수료', k => get(k, 'card'));
-    h += row('판관비 합계', k => cost(k), { cls: 'tot' });
-    h += sec('손익');
-    h += row('지사 손익 (매출이익금 − 판관비)', k => get(k, 'profit') - cost(k), { cls: 'tot' });
-    h += row('손익률 (매출 대비)', k => rate(get(k, 'profit') - cost(k), get(k, 'sales')), { pct: true, mut: true });
-    h += sec('1인당');
-    const noCommon = k => k === '공통' || k === '미매핑' || k === '__all';
-    h += `<tr><td>인원 ${S.mode === 'c' ? '(월 평균)' : '(급여 지급 인원 · 숫자를 눌러 수정)'}</td>${cols.map(k => {
-      if (noCommon(k)) return `<td class="mut">${k === '공통' || k === '__all' ? fn1(nOf(k)) : fn1(nOf(k))}</td>`;
-      return `<td class="${k === '__sum' ? 'sum' : ''} ${S.mode === 'm' && k !== '__sum' ? 'edit' : ''}" data-hc="${k}">${fn1(nOf(k))}</td>`;
-    }).join('')}</tr>`;
-    const per = (k, f) => { const n = nOf(k); return n > 0 ? (f(k)) / n : null; };
-    h += row('1인당 매출', k => noCommon(k) ? null : per(k, x => get(x, 'sales')), {});
-    h += row('1인당 매출이익금', k => noCommon(k) ? null : per(k, x => get(x, 'profit')), {});
-    h += row('1인당 손익', k => noCommon(k) ? null : per(k, x => get(x, 'profit') - cost(x)), { cls: 'tot' });
+    rows.forEach(r => {
+      if (r.sec) { h += `<tr class="sec"><td colspan="${cols.length + 2}">${esc(r.sec)}</td></tr>`; return; }
+      const nt = noteOf(r);
+      h += `<tr class="${r.cls || ''}"><td>${esc(r.label)}</td>${cols.map((k, i) => {
+        const v = r.vals[i];
+        const edit = r.hc && k !== '__sum' && k !== '공통' && k !== '미매핑' && k !== '__all';
+        return `<td class="${k === '__sum' ? 'sum' : ''} ${(!r.pct && !r.pct2 && !r.n && v < 0) ? 'neg' : ''} ${r.mut ? 'mut' : ''} ${edit ? 'edit' : ''}" ${edit ? `data-hc="${k}"` : ''}>${cellTxt(r, v)}</td>`;
+      }).join('')}<td class="bpnote ${nt.auto ? 'auto' : ''}" contenteditable="true" data-note="${r.key}" data-auto="${esc(r.auto || '')}" style="text-align:left;white-space:normal">${esc(nt.t)}</td></tr>`;
+    });
     h += '</tbody>';
     tbl.innerHTML = h;
-    q('#bpNotes').innerHTML = c.note.map(esc).join('<br>');
+    q('#bpNotes').innerHTML = m.note.map(esc).join('<br>');
     tbl.querySelectorAll('td[data-hc]').forEach(td => td.addEventListener('click', () => editHeadcount(td.dataset.hc)));
+    tbl.querySelectorAll('td.bpnote').forEach(td => td.addEventListener('blur', () => saveNote(td)));
     q('#bpXlsx').onclick = () => exportXlsx(tbl);
+    q('#bpReport').onclick = () => printReport();
     renderCommon(); renderRoster();
+  }
+
+  async function saveNote(td) {
+    const key = td.dataset.note, txt = td.textContent.replace(/\s+$/, '').trim(), auto = td.dataset.auto || '';
+    const st = S.data.settings; st.notes = st.notes || {};
+    const nk = noteKey(); const cur = (st.notes[nk] || {})[key] || '';
+    const newVal = (txt === '' || txt === auto) ? '' : txt;
+    if (newVal === cur) { td.classList.toggle('auto', newVal === ''); if (newVal === '') td.textContent = auto; return; }
+    const ns = JSON.parse(JSON.stringify(st)); ns.notes = ns.notes || {}; ns.notes[nk] = ns.notes[nk] || {};
+    if (newVal === '') delete ns.notes[nk][key]; else ns.notes[nk][key] = newVal;
+    try {
+      await apiPost({ action: 'bp_settings_save', settings: ns });
+      S.data.settings.notes = ns.notes; td.classList.toggle('auto', newVal === ''); if (newVal === '') td.textContent = auto;
+    } catch (e) { msg(e.message, true); }
+  }
+
+  /* 한 장짜리 보고서 (A4 가로) — 새 창에서 인쇄/PDF 저장 */
+  function printReport() {
+    const m = model(); if (!m) return;
+    const { cols, rows } = m;
+    const title = S.mode === 'm' ? `${S.ym.slice(0, 4)}년 ${+S.ym.slice(5)}월` : `${S.ym.slice(0, 4)}년 1월 ~ ${+S.ym.slice(5)}월 누적`;
+    const body = rows.map(r => {
+      if (r.sec) return `<tr class="sec"><td colspan="${cols.length + 2}">${esc(r.sec)}</td></tr>`;
+      const nt = noteOf(r);
+      return `<tr class="${r.cls || ''}"><td class="l">${esc(r.label)}</td>${cols.map((k, i) => { const v = r.vals[i]; return `<td class="${k === '__sum' ? 'sum' : ''} ${(!r.pct && !r.pct2 && !r.n && v < 0) ? 'neg' : ''} ${r.mut ? 'mut' : ''}">${cellTxt(r, v)}</td>`; }).join('')}<td class="l nt">${esc(nt.t)}</td></tr>`;
+    }).join('');
+    const w = window.open('', '_blank'); if (!w) return msg('팝업이 차단되어 보고서를 열 수 없습니다. 팝업을 허용해 주세요.', true);
+    const today = new Date(); const ds = `${today.getFullYear()}.${pad2(today.getMonth() + 1)}.${pad2(today.getDate())}`;
+    w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>지사별 손익 ${esc(title)}</title><style>
+      @page{size:A4 landscape;margin:10mm}
+      *{box-sizing:border-box} body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#111;margin:0;font-size:10.5px}
+      h1{font-size:17px;margin:0 0 2px} .sub{display:flex;justify-content:space-between;color:#444;margin:0 0 6px;font-size:10.5px}
+      table{border-collapse:collapse;width:100%} th,td{border:1px solid #bbb;padding:2.5px 5px;text-align:right;white-space:nowrap}
+      th{background:#eef1f6;font-weight:700} td.l,th.l{text-align:left} td.nt{white-space:normal;font-size:9.5px;color:#333;min-width:120px}
+      tr.sec td{background:#f5f5f5;font-weight:700;text-align:left;color:#444} tr.tot td{font-weight:700;border-top:1.5px solid #666}
+      td.sum,th.sum{background:#eef4ff} td.neg{color:#c62828} td.mut{color:#666}
+      .foot{margin-top:5px;font-size:9.5px;color:#555;line-height:1.5}
+      @media print{.noprint{display:none}}
+    </style></head><body>
+      <div class="noprint" style="margin-bottom:8px"><button onclick="window.print()" style="padding:6px 14px;font-size:13px">인쇄 / PDF 저장</button></div>
+      <h1>지사별 손익 보고서</h1>
+      <div class="sub"><span>${esc(title)} · 단위: ${S.unit === 1000 ? '천원' : '원'} · 매출 VAT 별도</span><span>작성일 ${ds} · ㈜창현 관리부</span></div>
+      <table><thead><tr><th class="l">구분</th>${cols.map(k => `<th class="${k === '__sum' ? 'sum' : ''}">${colName(k)}</th>`).join('')}<th class="l">비고</th></tr></thead><tbody>${body}</tbody></table>
+      <div class="foot">※ 공통 = 관리부·기술·마케팅·수출·특판 등 지사에 배분하지 않는 부서. 1인당 금액은 영업 인원 기준. 퇴직급여는 추정치.${m.note.length ? '<br>※ ' + m.note.map(esc).join(' / ') : ''}</div>
+    </body></html>`);
+    w.document.close(); w.focus();
   }
 
   function renderCommon() {
@@ -401,18 +503,20 @@
     const months = (S.mode === 'm' ? [ym] : monthsUpTo(ym)).filter(m => D.roster && D.roster[m]);
     const bs = COLS.concat(['공통', '미매핑']);
     if (!months.length) { q('#bpRosterBody').innerHTML = '<p class="bp-note">급여 자료가 없습니다.</p>'; return; }
-    q('#bpRosterBody').innerHTML = `<p class="bp-note">그 달 급여 지급총액이 0보다 큰 직원만 인원에 들어갑니다. 입사·퇴사한 달도 급여가 지급됐으면 1명으로 셉니다.</p>
+    q('#bpRosterBody').innerHTML = `<p class="bp-note">그 달 급여 지급총액이 0보다 큰 직원만 인원에 들어갑니다. 굵은 글씨가 1인당 계산에 쓰는 영업 인원입니다.</p>
       <table class="bp"><thead><tr><th>월</th>${bs.map(b => `<th>${b}</th>`).join('')}</tr></thead><tbody>${months.map(m => `<tr><td>${m}</td>${bs.map(b => {
         const L = (D.roster[m] || {})[b] || [];
-        return `<td style="white-space:normal;text-align:left;vertical-align:top"><b>${L.length}명</b><br><span class="bp-note">${esc(L.join(', '))}</span></td>`;
+        const SL = ((D.roster_sales || {})[m] || {})[b] || [];
+        return `<td style="white-space:normal;text-align:left;vertical-align:top"><b>${L.length}명</b>${SL.length ? ` <span class="bp-ok">(영업 ${SL.length})</span>` : ''}<br><span class="bp-note">${L.map(n => SL.includes(n) ? '<b>' + esc(n) + '</b>' : esc(n)).join(', ')}</span></td>`;
       }).join('')}</tr>`).join('')}</tbody></table>`;
   }
 
   async function editHeadcount(bucket) {
     if (S.mode !== 'm' || bucket === '__sum') return;
     const cur = (S.data.payroll[S.ym] || {})[bucket];
-    const base = cur ? (cur.n_set != null ? cur.n_set : (cur.n || 0)) : 0;
-    const v = prompt(`${S.ym} ${bucket} 인원 (급여 지급 인원 ${cur ? (cur.n || 0) : 0}명). 비우면 자동 값으로 돌아갑니다.`, base);
+    const auto = cur ? (cur.ns || 0) : 0;
+    const base = cur && cur.ns_set != null ? cur.ns_set : auto;
+    const v = prompt(`${S.ym} ${bucket} 영업 인원 (자동 계산 ${auto}명). 비우면 자동 값으로 돌아갑니다.`, base);
     if (v === null) return;
     const s = JSON.parse(JSON.stringify(S.data.settings)); s.headcount = s.headcount || {};
     s.headcount[S.ym] = s.headcount[S.ym] || {};
@@ -473,6 +577,7 @@
     const s = S.data.settings; const box = q('#bpSetBody');
     box.innerHTML = `<div class="bp-grid">
       <div class="bp-card"><h3>공통으로 보는 부서(직위)</h3><p>부서·직위에 이 글자가 들어 있으면 공통입니다. 쉼표나 줄바꿈으로 구분. 차량 부서에도 같이 적용됩니다.</p><textarea id="bsCommon">${esc(list(s.common_depts).join('\n'))}</textarea>
+        <h3 style="margin-top:10px">영업 인원으로 보는 부서 (1인당 계산)</h3><p>지사 소속 직원 중 부서에 이 글자가 있는 직원만 영업 인원입니다.</p><textarea id="bsSales" style="min-height:60px">${esc(list(s.sales_depts || ['영업']).join('\n'))}</textarea>
         <h3 style="margin-top:10px">본사로 보는 부서</h3><p>본사 소속 중 부서에 이 글자가 있는 직원만 본사이고, 나머지는 공통입니다.</p><textarea id="bsHq">${esc(list(s.hq_keep_depts || ['영업', '자재']).join('\n'))}</textarea></div>
       <div class="bp-card"><h3>지사 이름 → 구분</h3><p>한 줄에 하나, 이름=구분. 수금 파일 고객명 끝 [지사], 직원 지사, 차량명 끝 -지사에 쓰입니다.</p><textarea id="bsTag">${esc(kv(s.tag_map))}</textarea>
         <h3 style="margin-top:10px">지사 표기가 없는 수금 건: 담당자 → 구분</h3><textarea id="bsMgr">${esc(kv(s.mgr_map))}</textarea></div>
@@ -489,7 +594,7 @@
       <button class="bp-btn pri" id="bsSave">설정 저장</button>`;
     q('#bsSave').onclick = async () => {
       const ns = JSON.parse(JSON.stringify(s));
-      ns.common_depts = list(q('#bsCommon').value); ns.hq_keep_depts = list(q('#bsHq').value);
+      ns.common_depts = list(q('#bsCommon').value); ns.hq_keep_depts = list(q('#bsHq').value); ns.sales_depts = list(q('#bsSales').value);
       ns.tag_map = parseKv(q('#bsTag').value); ns.mgr_map = parseKv(q('#bsMgr').value);
       ns.card_rates = parseKv(q('#bsRate').value, true); ns.bank_map = parseKv(q('#bsBank').value); ns.merchant_map = parseKv(q('#bsMer').value);
       ns.rate_emp = parseFloat(q('#bsEmp').value) || 0; ns.rate_ind = parseFloat(q('#bsInd').value) || 0;
