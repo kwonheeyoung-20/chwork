@@ -1222,8 +1222,10 @@ BPL_BRANCHES = ("본사", "강서", "강북", "영남")
 BPL_DEFAULTS = {
     # 부서/직위에 이 글자가 들어 있으면 공통 (급여·차량 공통)
     "common_depts": ["대표이사", "마케팅", "수출", "기획", "관리부", "영업총괄", "기술"],
-    # 부서에 이 글자가 있고 지사가 본사(또는 비어 있음)이면 본사
+    # (예전 설정 호환용, 사용 안 함)
     "hq_depts": ["자재"],
+    # 본사 소속은 부서에 이 글자가 있는 직원만 본사, 나머지(총무·경리 등)는 공통
+    "hq_keep_depts": ["영업", "자재"],
     # 지사 표기 → 손익 구분 (수금 파일 고객명 끝 [지사], 직원 지사, 차량명 끝 -지사)
     "tag_map": {"본사": "본사", "동부": "본사", "강남": "본사", "강서": "강서", "부천": "강서",
                 "강북": "강북", "일산": "강북", "영남": "영남"},
@@ -1280,21 +1282,26 @@ def bpl_emp_bucket(cfg, name, dept, position, branch):
     if ov:
         return ov
     d, p, b = _bpl_norm(dept), _bpl_norm(position), _bpl_norm(branch)
+    rb = bpl_tag_bucket(cfg, b)
+    if rb and rb != "본사":
+        return rb          # 강서·강북·영남 소속은 부서와 상관없이 그 지사 (공통 부서 규칙은 본사 소속에만 적용)
     for kw in cfg["common_depts"]:
         k = _bpl_norm(kw)
         if k and (k in d or k in p):
             return "공통"
-    for kw in cfg["hq_depts"]:
-        k = _bpl_norm(kw)
-        if k and k in d and (b in ("", "본사") or "본사" in d):
-            return "본사"
+    keep = [_bpl_norm(k) for k in cfg.get("hq_keep_depts", []) if _bpl_norm(k)]
+    hq_dept = any(k in d for k in keep)
+    if hq_dept and (b in ("", "본사") or "본사" in d):
+        return "본사"
     r = bpl_tag_bucket(cfg, b)
-    if r:
-        return r
-    for n in BPL_BRANCHES:
-        if n in d:
-            return n
-    return None
+    if r is None:
+        for n in BPL_BRANCHES:
+            if n in d:
+                r = n
+                break
+    if r == "본사" and not hq_dept:
+        return "공통"      # 본사 소속이라도 영업·자재가 아니면 공통
+    return r
 
 
 def bpl_vehicle_bucket(cfg, dept, car):
@@ -1375,7 +1382,7 @@ def action_bp_data(qs):
     out["sales"], out["sales_lines"] = sales, lines
 
     # 급여 / 4대보험 / 퇴직급여 / 인원
-    pay, pay_dept, unmapped, seen_un = {}, {}, [], set()
+    pay, pay_dept, unmapped, seen_un, roster = {}, {}, [], set(), {}
     div = num(cfg.get("retire_div")) or 12
     rate_x = (num(cfg.get("rate_emp")) + num(cfg.get("rate_ind"))) / 100.0
     for r in _fetch_all(f"bpl_payroll?select=*&{ymr}&order=ym.asc,emp_no.asc"):
@@ -1390,6 +1397,8 @@ def action_bp_data(qs):
         retire = max(gross - bonus, 0.0) / div
         _bpl_add(pay.setdefault(r["ym"], {}), b, gross=gross, bonus=bonus, ins=ins, retire=retire,
                  n=1.0 if gross > 0 else 0.0)
+        if gross > 0:
+            roster.setdefault(r["ym"], {}).setdefault(b, []).append(r["name"])
         _bpl_add(pay_dept.setdefault(r["ym"], {}), (r.get("dept") or "(부서 없음)") + "|" + b, gross=gross)
     for ym, ov in (cfg.get("headcount") or {}).items():
         if ym in pay:
@@ -1399,6 +1408,7 @@ def action_bp_data(qs):
     out["payroll_dept"] = {ym: [{"dept": k.split("|")[0], "bucket": k.split("|")[1], "gross": v["gross"]}
                                 for k, v in d.items()] for ym, d in pay_dept.items()}
     out["unmapped"] = unmapped
+    out["roster"] = roster
     if unmapped:
         warn.append(f"급여에서 지사를 정하지 못한 직원이 {len(unmapped)}명 있습니다. (미매핑 열에 별도 표시)")
     if num(cfg.get("rate_ind")) == 0:
